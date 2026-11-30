@@ -2,17 +2,47 @@
  "source": {
   "repository": "https://github.com/metergraph/metergraph",
   "path": "core/src/metergraph_core/data/prices.yaml",
-  "commit": "28e57272a1ab445beb5c29d253fad9e3d7a176a5",
+  "commit": "1c2c4a869ddb12110056423b279bdf773e4c32b2",
   "license": "Apache-2.0"
  },
- "version": "2026-11-18",
+ "version": "2026-11-26.1",
  "currency": "USD",
- "pricing_verified_at": "2026-11-18",
+ "pricing_verified_at": "2026-11-26",
  "models": [
+  {
+   "canonical_id": "microsoft/mai-thinking-1",
+   "publisher": "microsoft",
+   "aliases": [
+    {
+     "provider": "azure_foundry",
+     "alias": "MAI-Thinking-1",
+     "channel": "azure-foundry-global-standard"
+    }
+   ],
+   "prices": [
+    {
+     "channel": "azure-foundry-global-standard",
+     "region": "global",
+     "effective_from": "2026-08-01",
+     "input_per_mtok": "2",
+     "output_per_mtok": "8",
+     "cache_read_per_mtok": "0.2",
+     "rules": {
+      "input_includes_cache_read": true
+     },
+     "source_url": "https://prices.azure.com/api/retail/prices"
+    }
+   ]
+  },
   {
    "canonical_id": "openai/gpt-6-sol",
    "publisher": "openai",
    "aliases": [
+    {
+     "provider": "azure-foundry-global-standard",
+     "alias": "gpt-6-sol@2026-09-22",
+     "channel": "azure-foundry-global-standard"
+    },
     {
      "provider": "openai",
      "alias": "gpt-6-sol",
@@ -97,9 +127,35 @@
        "threshold": 272000,
        "input_multiplier": 2,
        "output_multiplier": 1.5
+      },
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 4,
+       "output_per_mtok": 20,
+       "cache_read_per_mtok": 0.4,
+       "cache_write_5m_per_mtok": 5,
+       "cache_write_1h_per_mtok": 10
       }
      },
      "source_url": "https://developers.openai.com/api/docs/models/gpt-6-sol"
+    },
+    {
+     "channel": "azure-foundry-global-standard",
+     "region": "global",
+     "effective_from": "2026-09-22",
+     "input_per_mtok": "2",
+     "output_per_mtok": "10",
+     "cache_read_per_mtok": "0.2",
+     "rules": {
+      "input_includes_cache_read": true,
+      "input_includes_cache_write": true,
+      "long_context": {
+       "threshold": 272000,
+       "input_multiplier": 2,
+       "output_multiplier": 1.5
+      }
+     },
+     "source_url": "https://azure.microsoft.com/en-us/blog/gpt-6-astra-sol-and-luna-for-production-agents-in-microsoft-foundry/"
     },
     {
      "channel": "vercel-ai-gateway",
@@ -195,6 +251,11 @@
    "publisher": "openai",
    "aliases": [
     {
+     "provider": "azure-foundry-global-standard",
+     "alias": "gpt-6-luna@2026-09-22",
+     "channel": "azure-foundry-global-standard"
+    },
+    {
      "provider": "openai",
      "alias": "gpt-6-luna",
      "channel": "openai-api"
@@ -278,9 +339,35 @@
        "threshold": 272000,
        "input_multiplier": 2,
        "output_multiplier": 1.5
+      },
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 0.2,
+       "output_per_mtok": 1,
+       "cache_read_per_mtok": 0.02,
+       "cache_write_5m_per_mtok": 0.25,
+       "cache_write_1h_per_mtok": 0.5
       }
      },
      "source_url": "https://developers.openai.com/api/docs/models/gpt-6-luna"
+    },
+    {
+     "channel": "azure-foundry-global-standard",
+     "region": "global",
+     "effective_from": "2026-09-22",
+     "input_per_mtok": "0.1",
+     "output_per_mtok": "0.5",
+     "cache_read_per_mtok": "0.01",
+     "rules": {
+      "input_includes_cache_read": true,
+      "input_includes_cache_write": true,
+      "long_context": {
+       "threshold": 272000,
+       "input_multiplier": 2,
+       "output_multiplier": 1.5
+      }
+     },
+     "source_url": "https://azure.microsoft.com/en-us/blog/gpt-6-astra-sol-and-luna-for-production-agents-in-microsoft-foundry/"
     },
     {
      "channel": "vercel-ai-gateway",
@@ -376,6 +463,11 @@
    "publisher": "openai",
    "aliases": [
     {
+     "provider": "azure-foundry-global-standard",
+     "alias": "gpt-6-astra@2026-09-03",
+     "channel": "azure-foundry-global-standard"
+    },
+    {
      "provider": "openai",
      "alias": "gpt-6-astra",
      "channel": "openai-api"
@@ -460,9 +552,35 @@
        "threshold": 272000,
        "input_multiplier": 2,
        "output_multiplier": 1.5
+      },
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 20,
+       "output_per_mtok": 100,
+       "cache_read_per_mtok": 2,
+       "cache_write_5m_per_mtok": 25,
+       "cache_write_1h_per_mtok": 50
       }
      },
      "source_url": "https://developers.openai.com/api/docs/models/gpt-6-astra"
+    },
+    {
+     "channel": "azure-foundry-global-standard",
+     "region": "global",
+     "effective_from": "2026-09-22",
+     "input_per_mtok": "10",
+     "output_per_mtok": "50",
+     "cache_read_per_mtok": "1",
+     "rules": {
+      "input_includes_cache_read": true,
+      "input_includes_cache_write": true,
+      "long_context": {
+       "threshold": 272000,
+       "input_multiplier": 2,
+       "output_multiplier": 1.5
+      }
+     },
+     "source_url": "https://azure.microsoft.com/en-us/blog/gpt-6-astra-sol-and-luna-for-production-agents-in-microsoft-foundry/"
     },
     {
      "channel": "vercel-ai-gateway",
@@ -650,6 +768,14 @@
        "threshold": 272000,
        "input_multiplier": 2,
        "output_multiplier": 1.5
+      },
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 4,
+       "output_per_mtok": 20,
+       "cache_read_per_mtok": 0.2,
+       "cache_write_5m_per_mtok": 5,
+       "cache_write_1h_per_mtok": 10
       }
      },
      "source_url": "https://developers.openai.com/api/docs/models/gpt-6.1-sol"
@@ -790,6 +916,14 @@
        "threshold": 272000,
        "input_multiplier": 2,
        "output_multiplier": 1.5
+      },
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 2,
+       "output_per_mtok": 10,
+       "cache_read_per_mtok": 0.1,
+       "cache_write_5m_per_mtok": 2.5,
+       "cache_write_1h_per_mtok": 5
       }
      },
      "source_url": "https://developers.openai.com/api/docs/models/gpt-6.1-terra"
@@ -887,6 +1021,14 @@
        "threshold": 272000,
        "input_multiplier": 2,
        "output_multiplier": 1.5
+      },
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 4,
+       "output_per_mtok": 20,
+       "cache_read_per_mtok": 0.2,
+       "cache_write_5m_per_mtok": 5,
+       "cache_write_1h_per_mtok": 10
       }
      },
      "source_url": "https://developers.openai.com/api/docs/models/gpt-6.2-sol"
@@ -966,6 +1108,14 @@
        "threshold": 272000,
        "input_multiplier": 2,
        "output_multiplier": 1.5
+      },
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 16,
+       "output_per_mtok": 80,
+       "cache_read_per_mtok": 0.8,
+       "cache_write_5m_per_mtok": 20,
+       "cache_write_1h_per_mtok": 40
       }
      },
      "source_url": "https://developers.openai.com/api/docs/models/gpt-6.2-astra"
@@ -1099,6 +1249,14 @@
        "threshold": 272000,
        "input_multiplier": 2,
        "output_multiplier": 1.5
+      },
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 8,
+       "output_per_mtok": 40,
+       "cache_read_per_mtok": 0.8,
+       "cache_write_5m_per_mtok": 10,
+       "cache_write_1h_per_mtok": 20
       }
      },
      "source_url": "https://developers.openai.com/api/docs/models/gpt-5.6-sol"
@@ -1162,10 +1320,28 @@
      "channel": "aws-bedrock",
      "region": "us-west-2",
      "effective_from": "2026-08-17",
+     "effective_to": "2026-11-20",
      "input_per_mtok": "5.5",
      "output_per_mtok": "33",
      "cache_read_per_mtok": "0.55",
      "cache_write_5m_per_mtok": "6.875",
+     "rules": {
+      "long_context": {
+       "threshold": 272000,
+       "input_multiplier": 2,
+       "output_multiplier": 1.5
+      }
+     },
+     "source_url": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-56-sol.html"
+    },
+    {
+     "channel": "aws-bedrock",
+     "region": "us-west-2",
+     "effective_from": "2026-11-20",
+     "input_per_mtok": "4.4",
+     "output_per_mtok": "22",
+     "cache_read_per_mtok": "0.44",
+     "cache_write_5m_per_mtok": "5.5",
      "rules": {
       "long_context": {
        "threshold": 272000,
@@ -1285,6 +1461,14 @@
        "threshold": 272000,
        "input_multiplier": 2,
        "output_multiplier": 1.5
+      },
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 4,
+       "output_per_mtok": 24,
+       "cache_read_per_mtok": 0.4,
+       "cache_write_5m_per_mtok": 5,
+       "cache_write_1h_per_mtok": 10
       }
      },
      "source_url": "https://developers.openai.com/api/docs/pricing"
@@ -1433,6 +1617,14 @@
        "threshold": 272000,
        "input_multiplier": 2,
        "output_multiplier": 1.5
+      },
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 0.4,
+       "output_per_mtok": 2.4,
+       "cache_read_per_mtok": 0.04,
+       "cache_write_5m_per_mtok": 0.5,
+       "cache_write_1h_per_mtok": 1
       }
      },
      "source_url": "https://developers.openai.com/api/docs/pricing"
@@ -1578,7 +1770,13 @@
      "batch_input_per_mtok": "0.375",
      "batch_output_per_mtok": "2.25",
      "rules": {
-      "input_includes_cache_read": true
+      "input_includes_cache_read": true,
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 1.5,
+       "output_per_mtok": 9,
+       "cache_read_per_mtok": 0.15
+      }
      },
      "source_url": "https://developers.openai.com/api/docs/models/gpt-5.4-mini"
     },
@@ -1665,6 +1863,13 @@
        "threshold": 272000,
        "input_multiplier": 2,
        "output_multiplier": 1.5
+      },
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 5,
+       "output_per_mtok": 30,
+       "cache_read_per_mtok": 0.5,
+       "max_input_tokens": 272000
       }
      },
      "source_url": "https://developers.openai.com/api/docs/models/gpt-5.4"
@@ -1878,7 +2083,13 @@
      "batch_input_per_mtok": "0.075",
      "batch_output_per_mtok": "0.3",
      "rules": {
-      "input_includes_cache_read": true
+      "input_includes_cache_read": true,
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 0.25,
+       "output_per_mtok": 1,
+       "cache_read_per_mtok": 0.125
+      }
      },
      "source_url": "https://developers.openai.com/api/docs/models/gpt-4o-mini"
     },
@@ -1987,7 +2198,13 @@
      "batch_input_per_mtok": "1.25",
      "batch_output_per_mtok": "5",
      "rules": {
-      "input_includes_cache_read": true
+      "input_includes_cache_read": true,
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 4.25,
+       "output_per_mtok": 17,
+       "cache_read_per_mtok": 2.125
+      }
      },
      "source_url": "https://developers.openai.com/api/docs/models/gpt-4o"
     },
@@ -2069,7 +2286,13 @@
      "batch_input_per_mtok": "1",
      "batch_output_per_mtok": "4",
      "rules": {
-      "input_includes_cache_read": true
+      "input_includes_cache_read": true,
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 3.5,
+       "output_per_mtok": 14,
+       "cache_read_per_mtok": 0.875
+      }
      },
      "source_url": "https://developers.openai.com/api/docs/models/gpt-4.1"
     },
@@ -2145,7 +2368,13 @@
      "batch_input_per_mtok": "0.2",
      "batch_output_per_mtok": "0.8",
      "rules": {
-      "input_includes_cache_read": true
+      "input_includes_cache_read": true,
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 0.7,
+       "output_per_mtok": 2.8,
+       "cache_read_per_mtok": 0.175
+      }
      },
      "source_url": "https://developers.openai.com/api/docs/models/gpt-4.1-mini"
     },
@@ -2300,7 +2529,13 @@
      "batch_input_per_mtok": "0.875",
      "batch_output_per_mtok": "7",
      "rules": {
-      "input_includes_cache_read": true
+      "input_includes_cache_read": true,
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 3.5,
+       "output_per_mtok": 28,
+       "cache_read_per_mtok": 0.35
+      }
      },
      "source_url": "https://developers.openai.com/api/docs/models/gpt-5.2"
     },
@@ -4004,6 +4239,12 @@
        "threshold": 200000,
        "input_multiplier": 2,
        "output_multiplier": 1.5
+      },
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 3.6,
+       "output_per_mtok": 21.6,
+       "cache_read_per_mtok": 0.36
       }
      },
      "source_url": "https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing"
@@ -4030,6 +4271,11 @@
    "canonical_id": "google/gemini-4-argon",
    "publisher": "google",
    "aliases": [
+    {
+     "provider": "vertex-ai",
+     "alias": "gemini-4-argon",
+     "channel": "google-vertex-ai"
+    },
     {
      "provider": "google",
      "alias": "gemini-4-argon",
@@ -4070,6 +4316,45 @@
     }
    ],
    "prices": [
+    {
+     "channel": "google-vertex-ai",
+     "region": "global",
+     "effective_from": "2026-10-13",
+     "effective_to": "2026-12-01",
+     "input_per_mtok": "2",
+     "output_per_mtok": "10",
+     "cache_read_per_mtok": "0.1",
+     "batch_input_per_mtok": "1",
+     "batch_output_per_mtok": "5",
+     "rules": {
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 3.6,
+       "output_per_mtok": 18,
+       "cache_read_per_mtok": 0.18
+      }
+     },
+     "source_url": "https://cloud.google.com/model-garden/pricing"
+    },
+    {
+     "channel": "google-vertex-ai",
+     "region": "global",
+     "effective_from": "2026-12-01",
+     "input_per_mtok": "4",
+     "output_per_mtok": "20",
+     "cache_read_per_mtok": "0.2",
+     "batch_input_per_mtok": "2",
+     "batch_output_per_mtok": "10",
+     "rules": {
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 7.2,
+       "output_per_mtok": 36,
+       "cache_read_per_mtok": 0.36
+      }
+     },
+     "source_url": "https://cloud.google.com/model-garden/pricing"
+    },
     {
      "channel": "google-api",
      "region": "global",
@@ -4292,6 +4577,14 @@
      "cache_read_per_mtok": "0.15",
      "batch_input_per_mtok": "0.75",
      "batch_output_per_mtok": "4.5",
+     "rules": {
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 2.7,
+       "output_per_mtok": 16.2,
+       "cache_read_per_mtok": 0.27
+      }
+     },
      "source_url": "https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing"
     },
     {
@@ -4492,6 +4785,7 @@
      "channel": "google-api",
      "region": "global",
      "effective_from": "2025-06-17",
+     "effective_to": "2026-12-01",
      "input_per_mtok": "1.25",
      "output_per_mtok": "10",
      "cache_read_per_mtok": "0.125",
@@ -4505,6 +4799,29 @@
       }
      },
      "source_url": "https://ai.google.dev/gemini-api/docs/pricing"
+    },
+    {
+     "channel": "google-api",
+     "region": "global",
+     "effective_from": "2026-12-01",
+     "effective_to": "2027-01-01",
+     "input_per_mtok": "0.75",
+     "output_per_mtok": "3.75",
+     "cache_read_per_mtok": "0.075",
+     "batch_input_per_mtok": "0.375",
+     "batch_output_per_mtok": "1.875",
+     "source_url": "https://aistudio.google.com/docs/changelog"
+    },
+    {
+     "channel": "google-api",
+     "region": "global",
+     "effective_from": "2027-01-01",
+     "input_per_mtok": "1.5",
+     "output_per_mtok": "7.5",
+     "cache_read_per_mtok": "0.15",
+     "batch_input_per_mtok": "0.75",
+     "batch_output_per_mtok": "3.75",
+     "source_url": "https://aistudio.google.com/docs/changelog"
     },
     {
      "channel": "vercel-ai-gateway",
@@ -6132,7 +6449,13 @@
      "batch_input_per_mtok": "0.125",
      "batch_output_per_mtok": "1",
      "rules": {
-      "input_includes_cache_read": true
+      "input_includes_cache_read": true,
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 0.45,
+       "output_per_mtok": 3.6,
+       "cache_read_per_mtok": 0.045
+      }
      },
      "source_url": "https://developers.openai.com/api/docs/models/gpt-5-mini"
     },
@@ -6358,6 +6681,14 @@
      "input_per_mtok": "0.75",
      "output_per_mtok": "3.75",
      "cache_read_per_mtok": "0.075",
+     "rules": {
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 1.35,
+       "output_per_mtok": 6.75,
+       "cache_read_per_mtok": 0.135
+      }
+     },
      "source_url": "https://cloud.google.com/vertex-ai/generative-ai/pricing"
     },
     {
@@ -6367,6 +6698,14 @@
      "input_per_mtok": "1.5",
      "output_per_mtok": "7.5",
      "cache_read_per_mtok": "0.15",
+     "rules": {
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 2.7,
+       "output_per_mtok": 13.5,
+       "cache_read_per_mtok": 0.27
+      }
+     },
      "source_url": "https://cloud.google.com/vertex-ai/generative-ai/pricing"
     },
     {
@@ -6579,6 +6918,14 @@
      "input_per_mtok": "0.75",
      "output_per_mtok": "3.75",
      "cache_read_per_mtok": "0.075",
+     "rules": {
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 1.35,
+       "output_per_mtok": 6.75,
+       "cache_read_per_mtok": 0.135
+      }
+     },
      "source_url": "https://cloud.google.com/vertex-ai/generative-ai/pricing"
     },
     {
@@ -6588,6 +6935,14 @@
      "input_per_mtok": "1.5",
      "output_per_mtok": "7.5",
      "cache_read_per_mtok": "0.15",
+     "rules": {
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 2.7,
+       "output_per_mtok": 13.5,
+       "cache_read_per_mtok": 0.27
+      }
+     },
      "source_url": "https://cloud.google.com/vertex-ai/generative-ai/pricing"
     },
     {
@@ -6733,6 +7088,14 @@
      "input_per_mtok": "0.75",
      "output_per_mtok": "3.75",
      "cache_read_per_mtok": "0.075",
+     "rules": {
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 1.35,
+       "output_per_mtok": 6.75,
+       "cache_read_per_mtok": 0.135
+      }
+     },
      "source_url": "https://cloud.google.com/vertex-ai/generative-ai/pricing"
     },
     {
@@ -6742,6 +7105,14 @@
      "input_per_mtok": "1.5",
      "output_per_mtok": "7.5",
      "cache_read_per_mtok": "0.15",
+     "rules": {
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 2.7,
+       "output_per_mtok": 13.5,
+       "cache_read_per_mtok": 0.27
+      }
+     },
      "source_url": "https://cloud.google.com/vertex-ai/generative-ai/pricing"
     },
     {
@@ -7169,6 +7540,61 @@
      "provider": "unknown",
      "alias": "jev-1.13.0",
      "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "vercel",
+     "alias": "typesafe/jev-1.13.0",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "vercel",
+     "alias": "jev-1.13.0",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "gateway",
+     "alias": "typesafe-ai/jev-1.13.0",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "gateway",
+     "alias": "typesafe/jev-1.13.0",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "gateway",
+     "alias": "jev-1.13.0",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "typesafe",
+     "alias": "jev-1.13.0",
+     "channel": "typesafe-api"
+    },
+    {
+     "provider": "typesafe",
+     "alias": "typesafe/jev-1.13.0",
+     "channel": "typesafe-api"
+    },
+    {
+     "provider": "typesafe",
+     "alias": "typesafe-ai/jev-1.13.0",
+     "channel": "typesafe-api"
+    },
+    {
+     "provider": "typesafe-ai",
+     "alias": "jev-1.13.0",
+     "channel": "typesafe-api"
+    },
+    {
+     "provider": "typesafe-ai",
+     "alias": "typesafe/jev-1.13.0",
+     "channel": "typesafe-api"
+    },
+    {
+     "provider": "unknown",
+     "alias": "typesafe-ai/jev-1.13.0",
+     "channel": "vercel-ai-gateway"
     }
    ],
    "prices": [
@@ -7176,9 +7602,274 @@
      "channel": "vercel-ai-gateway",
      "region": "global",
      "effective_from": "2026-09-15",
+     "effective_to": "2026-11-21",
      "input_per_mtok": "0.04",
      "output_per_mtok": "0",
      "source_url": "https://vercel.com/ai-gateway/models/jev-1.13.0"
+    },
+    {
+     "channel": "vercel-ai-gateway",
+     "region": "global",
+     "effective_from": "2026-11-21",
+     "input_per_mtok": "0.042",
+     "output_per_mtok": "0",
+     "source_url": "https://vercel.com/ai-gateway/models/typesafe-ai/jev"
+    },
+    {
+     "channel": "typesafe-api",
+     "region": "global",
+     "effective_from": "2026-11-21",
+     "input_per_mtok": "0.042",
+     "output_per_mtok": "0",
+     "source_url": "https://docs.typesafe.ai/models"
+    }
+   ]
+  },
+  {
+   "canonical_id": "typesafe-ai/jev-1.14.0",
+   "publisher": "typesafe-ai",
+   "aliases": [
+    {
+     "provider": "vercel",
+     "alias": "typesafe-ai/jev-1.14.0",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "vercel",
+     "alias": "typesafe/jev-1.14.0",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "vercel",
+     "alias": "jev-1.14.0",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "gateway",
+     "alias": "typesafe-ai/jev-1.14.0",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "gateway",
+     "alias": "typesafe/jev-1.14.0",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "gateway",
+     "alias": "jev-1.14.0",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "typesafe",
+     "alias": "jev-1.14.0",
+     "channel": "typesafe-api"
+    },
+    {
+     "provider": "typesafe",
+     "alias": "typesafe/jev-1.14.0",
+     "channel": "typesafe-api"
+    },
+    {
+     "provider": "typesafe",
+     "alias": "typesafe-ai/jev-1.14.0",
+     "channel": "typesafe-api"
+    },
+    {
+     "provider": "typesafe-ai",
+     "alias": "typesafe-ai/jev-1.14.0",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "typesafe-ai",
+     "alias": "jev-1.14.0",
+     "channel": "typesafe-api"
+    },
+    {
+     "provider": "typesafe-ai",
+     "alias": "typesafe/jev-1.14.0",
+     "channel": "typesafe-api"
+    },
+    {
+     "provider": "unknown",
+     "alias": "typesafe-ai/jev-1.14.0",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "unknown",
+     "alias": "typesafe/jev-1.14.0",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "unknown",
+     "alias": "jev-1.14.0",
+     "channel": "vercel-ai-gateway"
+    }
+   ],
+   "prices": [
+    {
+     "channel": "vercel-ai-gateway",
+     "region": "global",
+     "effective_from": "2026-11-21",
+     "input_per_mtok": "0.042",
+     "output_per_mtok": "0",
+     "source_url": "https://vercel.com/ai-gateway/models/typesafe-ai/jev"
+    },
+    {
+     "channel": "typesafe-api",
+     "region": "global",
+     "effective_from": "2026-11-21",
+     "input_per_mtok": "0.042",
+     "output_per_mtok": "0",
+     "source_url": "https://docs.typesafe.ai/models"
+    }
+   ]
+  },
+  {
+   "canonical_id": "typesafe-ai/jev",
+   "publisher": "typesafe-ai",
+   "aliases": [
+    {
+     "provider": "vercel",
+     "alias": "typesafe-ai/jev",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "vercel",
+     "alias": "typesafe/jev",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "vercel",
+     "alias": "jev",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "vercel",
+     "alias": "jev-latest",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "vercel",
+     "alias": "jev-preview",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "gateway",
+     "alias": "typesafe-ai/jev",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "gateway",
+     "alias": "typesafe/jev",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "gateway",
+     "alias": "jev",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "gateway",
+     "alias": "jev-latest",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "gateway",
+     "alias": "jev-preview",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "typesafe",
+     "alias": "jev",
+     "channel": "typesafe-api"
+    },
+    {
+     "provider": "typesafe",
+     "alias": "jev-latest",
+     "channel": "typesafe-api"
+    },
+    {
+     "provider": "typesafe",
+     "alias": "jev-preview",
+     "channel": "typesafe-api"
+    },
+    {
+     "provider": "typesafe",
+     "alias": "typesafe/jev",
+     "channel": "typesafe-api"
+    },
+    {
+     "provider": "typesafe",
+     "alias": "typesafe-ai/jev",
+     "channel": "typesafe-api"
+    },
+    {
+     "provider": "typesafe-ai",
+     "alias": "typesafe-ai/jev",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "typesafe-ai",
+     "alias": "jev",
+     "channel": "typesafe-api"
+    },
+    {
+     "provider": "typesafe-ai",
+     "alias": "jev-latest",
+     "channel": "typesafe-api"
+    },
+    {
+     "provider": "typesafe-ai",
+     "alias": "jev-preview",
+     "channel": "typesafe-api"
+    },
+    {
+     "provider": "typesafe-ai",
+     "alias": "typesafe/jev",
+     "channel": "typesafe-api"
+    },
+    {
+     "provider": "unknown",
+     "alias": "typesafe-ai/jev",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "unknown",
+     "alias": "typesafe/jev",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "unknown",
+     "alias": "jev",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "unknown",
+     "alias": "jev-latest",
+     "channel": "vercel-ai-gateway"
+    },
+    {
+     "provider": "unknown",
+     "alias": "jev-preview",
+     "channel": "vercel-ai-gateway"
+    }
+   ],
+   "prices": [
+    {
+     "channel": "vercel-ai-gateway",
+     "region": "global",
+     "effective_from": "2026-11-21",
+     "input_per_mtok": "0.042",
+     "output_per_mtok": "0",
+     "source_url": "https://vercel.com/ai-gateway/models/typesafe-ai/jev"
+    },
+    {
+     "channel": "typesafe-api",
+     "region": "global",
+     "effective_from": "2026-11-21",
+     "input_per_mtok": "0.042",
+     "output_per_mtok": "0",
+     "source_url": "https://docs.typesafe.ai/models"
     }
    ]
   },
@@ -9011,9 +9702,33 @@
       "input_includes_cache_read": true,
       "input_includes_cache_write": true
      }
+    },
+    {
+     "provider": "zai",
+     "alias": "glm-5.3",
+     "channel": "zai-api"
+    },
+    {
+     "provider": "unknown",
+     "alias": "glm-5.3",
+     "channel": "zai-api"
+    },
+    {
+     "provider": "litellm",
+     "alias": "glm-5.3",
+     "channel": "zai-api"
     }
    ],
    "prices": [
+    {
+     "channel": "zai-api",
+     "region": "global",
+     "effective_from": "2026-11-20",
+     "input_per_mtok": "1.4",
+     "output_per_mtok": "4.4",
+     "cache_read_per_mtok": "0.26",
+     "source_url": "https://docs.z.ai/guides/overview/pricing"
+    },
     {
      "channel": "vercel-ai-gateway",
      "region": "global",
@@ -9111,9 +9826,33 @@
       "input_includes_cache_read": true,
       "input_includes_cache_write": true
      }
+    },
+    {
+     "provider": "zai",
+     "alias": "glm-5.3-flash",
+     "channel": "zai-api"
+    },
+    {
+     "provider": "unknown",
+     "alias": "glm-5.3-flash",
+     "channel": "zai-api"
+    },
+    {
+     "provider": "litellm",
+     "alias": "glm-5.3-flash",
+     "channel": "zai-api"
     }
    ],
    "prices": [
+    {
+     "channel": "zai-api",
+     "region": "global",
+     "effective_from": "2026-11-20",
+     "input_per_mtok": "0.15",
+     "output_per_mtok": "0.5",
+     "cache_read_per_mtok": "0.03",
+     "source_url": "https://docs.z.ai/guides/overview/pricing"
+    },
     {
      "channel": "vercel-ai-gateway",
      "region": "global",
@@ -11450,6 +12189,14 @@
      "cache_read_per_mtok": "0.125",
      "batch_input_per_mtok": "0.625",
      "batch_output_per_mtok": "5",
+     "rules": {
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 2.5,
+       "output_per_mtok": 20,
+       "cache_read_per_mtok": 0.25
+      }
+     },
      "source_url": "https://developers.openai.com/api/docs/models/gpt-5"
     },
     {
@@ -11742,6 +12489,13 @@
        "threshold": 272000,
        "input_multiplier": 2,
        "output_multiplier": 1.5
+      },
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 12.5,
+       "output_per_mtok": 75,
+       "cache_read_per_mtok": 1.25,
+       "max_input_tokens": 272000
       }
      },
      "source_url": "https://developers.openai.com/api/docs/models/gpt-5.5"
@@ -15054,6 +15808,14 @@
       "input_includes_cache_read": true,
       "input_includes_cache_write": true
      }
+    },
+    {
+     "provider": "meta",
+     "alias": "muse-spark-1.2-contributor",
+     "channel": "meta-api",
+     "rules": {
+      "input_includes_cache_read": true
+     }
     }
    ],
    "prices": [
@@ -15065,6 +15827,15 @@
      "output_per_mtok": "0.2",
      "cache_read_per_mtok": "0.002",
      "source_url": "https://ai-gateway.vercel.sh/v1/models"
+    },
+    {
+     "channel": "meta-api",
+     "region": "global",
+     "effective_from": "2026-11-20",
+     "input_per_mtok": "0.1",
+     "output_per_mtok": "0.2",
+     "cache_read_per_mtok": "0.002",
+     "source_url": "https://dev.meta.ai/docs/pricing-rate-limits"
     }
    ]
   },
@@ -15080,6 +15851,14 @@
       "input_includes_cache_read": true,
       "input_includes_cache_write": true
      }
+    },
+    {
+     "provider": "meta",
+     "alias": "muse-spark-1.3-contributor",
+     "channel": "meta-api",
+     "rules": {
+      "input_includes_cache_read": true
+     }
     }
    ],
    "prices": [
@@ -15091,6 +15870,15 @@
      "output_per_mtok": "0.2",
      "cache_read_per_mtok": "0.002",
      "source_url": "https://ai-gateway.vercel.sh/v1/models"
+    },
+    {
+     "channel": "meta-api",
+     "region": "global",
+     "effective_from": "2026-11-20",
+     "input_per_mtok": "0.1",
+     "output_per_mtok": "0.2",
+     "cache_read_per_mtok": "0.002",
+     "source_url": "https://dev.meta.ai/docs/pricing-rate-limits"
     }
    ]
   },
@@ -17670,6 +18458,21 @@
       "input_includes_cache_read": true,
       "input_includes_cache_write": true
      }
+    },
+    {
+     "provider": "zai",
+     "alias": "glm-5.3-flashx",
+     "channel": "zai-api"
+    },
+    {
+     "provider": "unknown",
+     "alias": "glm-5.3-flashx",
+     "channel": "zai-api"
+    },
+    {
+     "provider": "litellm",
+     "alias": "glm-5.3-flashx",
+     "channel": "zai-api"
     }
    ],
    "prices": [
@@ -17683,6 +18486,15 @@
      "source_url": "https://ai-gateway.vercel.sh/v1/models"
     },
     {
+     "channel": "zai-api",
+     "region": "global",
+     "effective_from": "2026-11-20",
+     "input_per_mtok": "0.37",
+     "output_per_mtok": "1.25",
+     "cache_read_per_mtok": "0.075",
+     "source_url": "https://docs.z.ai/guides/overview/pricing"
+    },
+    {
      "channel": "openrouter-api",
      "region": "global",
      "effective_from": "2026-10-20",
@@ -17693,6 +18505,38 @@
       "varies_by_provider": true
      },
      "source_url": "https://openrouter.ai/api/v1/models"
+    }
+   ]
+  },
+  {
+   "canonical_id": "zai/glm-5.3-flashx-legal",
+   "publisher": "zai",
+   "aliases": [
+    {
+     "provider": "zai",
+     "alias": "glm-5.3-flashx-legal",
+     "channel": "zai-api"
+    },
+    {
+     "provider": "unknown",
+     "alias": "glm-5.3-flashx-legal",
+     "channel": "zai-api"
+    },
+    {
+     "provider": "litellm",
+     "alias": "glm-5.3-flashx-legal",
+     "channel": "zai-api"
+    }
+   ],
+   "prices": [
+    {
+     "channel": "zai-api",
+     "region": "global",
+     "effective_from": "2026-11-20",
+     "input_per_mtok": "0.37",
+     "output_per_mtok": "1.25",
+     "cache_read_per_mtok": "0.075",
+     "source_url": "https://docs.z.ai/guides/overview/pricing"
     }
    ]
   },
@@ -21463,6 +22307,14 @@
      "cache_read_per_mtok": "0.125",
      "batch_input_per_mtok": "0.625",
      "batch_output_per_mtok": "5",
+     "rules": {
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 2.5,
+       "output_per_mtok": 20,
+       "cache_read_per_mtok": 0.25
+      }
+     },
      "source_url": "https://developers.openai.com/api/docs/models/gpt-5.1"
     },
     {
@@ -21727,6 +22579,14 @@
      "cache_read_per_mtok": "0.5",
      "batch_input_per_mtok": "1",
      "batch_output_per_mtok": "4",
+     "rules": {
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 3.5,
+       "output_per_mtok": 14,
+       "cache_read_per_mtok": 0.875
+      }
+     },
      "source_url": "https://developers.openai.com/api/docs/models/o3"
     },
     {
@@ -22161,7 +23021,8 @@
      "output_per_mtok": "10",
      "cache_read_per_mtok": "0.125",
      "rules": {
-      "uncaptured_fees": true
+      "uncaptured_fees": true,
+      "uncaptured_fee_operation": "web_search"
      },
      "source_url": "https://developers.openai.com/api/docs/pricing"
     }
@@ -23410,6 +24271,11 @@
    "publisher": "google",
    "aliases": [
     {
+     "provider": "vertex-ai",
+     "alias": "gemini-4-hydrogen",
+     "channel": "google-vertex-ai"
+    },
+    {
      "provider": "google",
      "alias": "gemini-4-hydrogen",
      "channel": "google-api"
@@ -23458,6 +24324,25 @@
    ],
    "prices": [
     {
+     "channel": "google-vertex-ai",
+     "region": "global",
+     "effective_from": "2026-11-12",
+     "input_per_mtok": "1.5",
+     "output_per_mtok": "7.5",
+     "cache_read_per_mtok": "0.075",
+     "batch_input_per_mtok": "0.75",
+     "batch_output_per_mtok": "3.75",
+     "rules": {
+      "priority": {
+       "effective_from": "2026-11-22",
+       "input_per_mtok": 2.7,
+       "output_per_mtok": 13.5,
+       "cache_read_per_mtok": 0.135
+      }
+     },
+     "source_url": "https://cloud.google.com/model-garden/pricing"
+    },
+    {
      "channel": "google-api",
      "region": "global",
      "effective_from": "2026-11-12",
@@ -23485,6 +24370,80 @@
      "output_per_mtok": "7.5",
      "cache_read_per_mtok": "0.075",
      "source_url": "https://ai-gateway.vercel.sh/v1/models"
+    }
+   ]
+  },
+  {
+   "canonical_id": "google/gemini-4-neon",
+   "publisher": "google",
+   "aliases": [
+    {
+     "provider": "google",
+     "alias": "gemini-4-neon",
+     "channel": "google-api"
+    },
+    {
+     "provider": "google",
+     "alias": "models/gemini-4-neon",
+     "channel": "google-api"
+    },
+    {
+     "provider": "litellm",
+     "alias": "gemini-4-neon",
+     "channel": "google-api"
+    },
+    {
+     "provider": "litellm",
+     "alias": "models/gemini-4-neon",
+     "channel": "google-api"
+    },
+    {
+     "provider": "unknown",
+     "alias": "gemini-4-neon",
+     "channel": "google-api"
+    },
+    {
+     "provider": "unknown",
+     "alias": "models/gemini-4-neon",
+     "channel": "google-api"
+    },
+    {
+     "provider": "google",
+     "alias": "google/gemini-4-neon",
+     "channel": "vercel-ai-gateway",
+     "rules": {
+      "input_includes_cache_read": true
+     }
+    },
+    {
+     "provider": "vercel",
+     "alias": "google/gemini-4-neon",
+     "channel": "vercel-ai-gateway",
+     "rules": {
+      "input_includes_cache_read": true
+     }
+    }
+   ],
+   "prices": [
+    {
+     "channel": "google-api",
+     "region": "global",
+     "effective_from": "2026-11-18",
+     "input_per_mtok": "3",
+     "output_per_mtok": "15",
+     "cache_read_per_mtok": "0.15",
+     "batch_input_per_mtok": "1.5",
+     "batch_output_per_mtok": "7.5",
+     "source_url": "https://aistudio.google.com/docs/pricing"
+    },
+    {
+     "channel": "vercel-ai-gateway",
+     "region": "global",
+     "effective_from": "2026-11-18",
+     "input_per_mtok": "3",
+     "output_per_mtok": "15",
+     "cache_read_per_mtok": "0.15",
+     "source_url": "https://vercel.com/ai-gateway/models/google/gemini-4-neon"
     }
    ]
   },

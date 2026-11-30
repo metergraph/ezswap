@@ -15,7 +15,7 @@
     }
   },
   "catalog": {
-    "version": "metergraph-core prices.yaml 2026-11-18 (28e57272a1ab)"
+    "version": "metergraph-core prices.yaml 2026-11-26.1 (1c2c4a869ddb)"
   },
   "settings": {
     "sample": 20,
@@ -2530,14 +2530,6 @@
     "expectedUsd": 0.023,
     "upperBoundUsd": 0.0453734,
     "perArm": {
-      "t1": {
-        "expectedUsd": 0.002,
-        "upperBoundUsd": 0.0038794
-      },
-      "t2": {
-        "expectedUsd": 0.0056,
-        "upperBoundUsd": 0.0104588
-      },
       "floor_a1": {
         "expectedUsd": 0.0077,
         "upperBoundUsd": 0.0155176
@@ -2545,6 +2537,14 @@
       "floor_a2": {
         "expectedUsd": 0.0077,
         "upperBoundUsd": 0.0155176
+      },
+      "t1": {
+        "expectedUsd": 0.002,
+        "upperBoundUsd": 0.0038794
+      },
+      "t2": {
+        "expectedUsd": 0.0056,
+        "upperBoundUsd": 0.0104588
       }
     },
     "unpriced": []
