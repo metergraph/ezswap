@@ -81,6 +81,12 @@ npm's `next` tag.
 The workflow needs two repository secrets: `HOMEBREW_TAP_TOKEN` (contents
 write access to `metergraph/homebrew-tap`) and `NPM_TOKEN` (publish rights
 on `ezswap` and the `ezswap-<os>-<cpu>` packages).
+
+If the GitHub release is published but the npm step fails, do not run the
+release workflow again: it stops because the release's files already exist.
+Run the "Publish to npm" workflow with the tag instead. It builds the
+packages from the release's own archives and skips versions already on npm.
+
 To try a release locally:
 
 ```sh
