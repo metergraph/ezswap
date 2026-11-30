@@ -1,0 +1,59 @@
+# Publishes the npm packages for a release that is already on GitHub. Run it
+# by hand when the release workflow published the GitHub release but stopped
+# before npm: running that workflow again fails, because the release's files
+# already exist.
+#
+# The packages are built from the release's own archives, so npm gets the
+# same binaries as GitHub and Homebrew. Versions already on the registry are
+# skipped.
+#
+# Secrets: NPM_TOKEN (publish rights on ezswap and its platform packages).
+
+name: Publish to npm
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish, such as v0.2.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write # npm provenance
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+
+      - name: Fetch the release's binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: scripts/release-dist.sh "$TAG" dist
+
+      - name: Publish to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          version="${TAG#v}"
+          # A prerelease (v0.2.0-rc.1) goes to the next tag, not latest.
+          tag=latest
+          case "$version" in *-*) tag=next ;; esac
+          node scripts/npm-packages.mjs "$version" dist npm-out
+          scripts/npm-publish.sh "$tag"
