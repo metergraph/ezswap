@@ -139,7 +139,7 @@ func query(model string, input, output float64) types.PriceQuery {
 
 func TestCatalogVersionNamesSourceCommit(t *testing.T) {
 	pricing := mustLoad(t, LoadPricingOptions{})
-	if !regexp.MustCompile(`^metergraph-core prices\.yaml \d{4}-\d{2}-\d{2} \([0-9a-f]{12}\)$`).MatchString(pricing.CatalogVersion()) {
+	if !regexp.MustCompile(`^metergraph-core prices\.yaml \d{4}-\d{2}-\d{2}(\.\d+)? \([0-9a-f]{12}\)$`).MatchString(pricing.CatalogVersion()) {
 		t.Errorf("catalog version %q", pricing.CatalogVersion())
 	}
 	if !regexp.MustCompile(`^[0-9a-f]{40}$`).MatchString(pricing.Source.Commit) {

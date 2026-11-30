@@ -7,6 +7,8 @@ may change the command line or the `run.json` format.
 
 ## Unreleased
 
+## 0.2.0 (2026-11-30)
+
 - Opt-in anonymous telemetry. It is off by default: the guided workflow
   asks once, and `ezswap telemetry on` or `off` changes the answer. An
   opted-in command reports that it ran, how it ended, counts and public
@@ -20,6 +22,8 @@ may change the command line or the `run.json` format.
 - The guided workflow is three named steps: Record, Analyze and Map. The
   start menu asks which to begin at and no longer offers the demo, which
   stays as `ezswap demo`.
+- The bundled price catalog is refreshed to metergraph-core's catalog of
+  2026-11-26 and now covers 444 models.
 
 ## 0.1.1 (2026-11-20)
 

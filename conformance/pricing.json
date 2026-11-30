@@ -1,8 +1,8 @@
 {
  "about": "Pricing conformance: expected costs computed by metergraph-core's Python catalog from the same prices.yaml. Generated; never edit expected values by hand.",
  "catalog": {
-  "version": "2026-11-18",
-  "commit": "28e57272a1ab445beb5c29d253fad9e3d7a176a5"
+  "version": "2026-11-26.1",
+  "commit": "1c2c4a869ddb12110056423b279bdf773e4c32b2"
  },
  "cases": [
   {
