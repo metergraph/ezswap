@@ -53,8 +53,7 @@ unticked beneath them. With no models of your own, the suggestions start
 ticked. Nothing is spent until you confirm the estimate. The objective only
 chooses models: it does not change how the map is measured or read.
 
-Installed from npm, prefix each with `npx` (`npx ezswap demo`).
-The README lists every way to install it.
+The README lists the ways to install it.
 
 | Command | What it does |
 |---|---|
