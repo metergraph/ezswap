@@ -84,6 +84,10 @@ type TrajSummary struct {
 	Tokens    float64  `json:"tokens"`
 	CostUSD   *float64 `json:"costUsd"`
 	LatencyMs float64  `json:"latencyMs"`
+	// The pass in a sentence, and its kind (see Verdict). Empty on the
+	// baseline.
+	Kind    string `json:"kind,omitempty"`
+	Verdict string `json:"verdict,omitempty"`
 }
 
 // Trajectories is a rerun: every pass over every task.
@@ -310,5 +314,6 @@ func BuildTrajectories(passes []ArmCalls, effectTools []string, price Price) *Tr
 		}
 		out.Summary = append(out.Summary, summary)
 	}
+	rerunVerdicts(out)
 	return out
 }

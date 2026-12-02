@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -28,6 +29,7 @@ import (
 	"github.com/metergraph/ezswap/internal/record"
 	"github.com/metergraph/ezswap/internal/report"
 	"github.com/metergraph/ezswap/internal/report/page"
+	"github.com/metergraph/ezswap/internal/report/term"
 	"github.com/metergraph/ezswap/internal/rerunview"
 	"github.com/metergraph/ezswap/internal/types"
 )
@@ -47,8 +49,12 @@ type rerunPass struct {
 }
 
 func (s *session) rerun(command []string) (outcome, error) {
-	if _, _, err := s.applyConfig("rerun"); err != nil {
+	if err := s.rerunSettings(); err != nil {
 		return outcome{}, err
+	}
+	if len(command) > 0 {
+		// A command on the command line is the developer's own.
+		delete(s.fromSettings, "command")
 	}
 	if text, given := s.v.str("command"); len(command) == 0 && given && strings.TrimSpace(text) != "" {
 		// A command from the settings file, or typed into the guided
@@ -113,20 +119,36 @@ func (s *session) rerun(command []string) (outcome, error) {
 	if len(command) == 3 && command[0] == "sh" && command[1] == "-c" {
 		shownCommand = command[2]
 	}
+	source := func(name string) string {
+		if file := s.fromSettings[name]; file != "" {
+			return "  (from " + file + ")"
+		}
+		return ""
+	}
 	s.say(fmt.Sprintf("Run the agent %s, through the recorder:", plural(len(passes), "more time")))
 	for _, p := range passes {
-		name := p.model
+		name := term.CleanLine(p.model)
 		if name == "" {
 			name = "its own model"
 		}
 		s.say("  " + name)
 	}
 	s.say("")
-	s.say("  " + shownCommand)
+	s.say("This command runs each time:" + source("command"))
+	s.say("  " + term.CleanLine(shownCommand))
+	// The upstream receives the agent's API key: always say where that is.
+	s.say("Its model calls, with their API key, go to:" + source("upstream"))
+	s.say("  " + term.CleanLine(upstreamHost(upstream)))
 	s.say("")
 	s.say("Each pass spends what your agent spends, and its tools run for real.")
-	if !s.v.bool("yes") {
+	// A command or an upstream that came from a settings file was not typed
+	// by the person running this: --yes does not stand in for reading it.
+	fromFile := len(s.fromSettings) > 0
+	if fromFile || !s.v.bool("yes") {
 		if !s.io.StdinTTY {
+			if fromFile {
+				return outcome{}, &cliError{ExitRefused, "confirmation_required", "Refusing to run a command or use an upstream from a settings file without a confirmation. Without a terminal, pass the command after -- and the upstream with --upstream."}
+			}
 			return outcome{}, &cliError{ExitRefused, "confirmation_required", "Refusing to run the agent without a confirmation. Pass --yes to run without a terminal."}
 		}
 		yes, err := s.ask("Run it? [y/N] ")
@@ -251,6 +273,39 @@ func (s *session) exploreRerun(t *report.Trajectories, htmlPath string) (int, er
 	return ExitOK, err
 }
 
+// rerunSettings merges the settings file into the options and notes which
+// of the settings that run code or receive credentials came from it.
+func (s *session) rerunSettings() error {
+	taken, shown, err := s.applyConfig("rerun")
+	if err != nil {
+		return err
+	}
+	// The command line's entry point reads the file before a command runs:
+	// what it took counts too.
+	if shown == "" {
+		shown = s.configPath
+	}
+	for _, name := range append(append([]string{}, s.fromConfig...), taken...) {
+		if name == "command" || name == "upstream" {
+			if s.fromSettings == nil {
+				s.fromSettings = map[string]string{}
+			}
+			s.fromSettings[name] = shown
+		}
+	}
+	return nil
+}
+
+// upstreamHost is an upstream as shown: its scheme and host, never a path
+// or query, which may hold a credential.
+func upstreamHost(upstream string) string {
+	u, err := url.Parse(strings.TrimSpace(upstream))
+	if err != nil || u.Host == "" {
+		return "(not a URL)"
+	}
+	return u.Scheme + "://" + u.Host
+}
+
 // rerunPassOnce starts the recorder, runs the command once and stops it.
 func (s *session) rerunPassOnce(ctx context.Context, p rerunPass, command []string, upstream string, port int) error {
 	name := p.model
@@ -301,7 +356,7 @@ func (s *session) rerunPassOnce(ctx context.Context, p rerunPass, command []stri
 		}
 		return &cliError{ExitError, "rerun_failed", "The agent's command failed on " + name + ": " + sentence(runErr.Error()) + "\n" + strings.Join(tail, "\n")}
 	}
-	s.say(fmt.Sprintf("  %-34s %s in %s", name, plural(calls, "call"), time.Since(started).Round(time.Second)))
+	s.say(fmt.Sprintf("  %-34s %s in %s", term.CleanLine(name), plural(calls, "call"), time.Since(started).Round(time.Second)))
 	return nil
 }
 
@@ -318,7 +373,9 @@ func explainRerun(t *report.Trajectories, ascii bool) string {
 		if s.CostUSD != nil {
 			cost = usd(*s.CostUSD)
 		}
-		name := s.Arm.Label
+		// Labels come from model names in trace files: cleaned before they
+		// reach the terminal.
+		name := term.CleanLine(s.Arm.Label)
 		if s.Arm.Baseline {
 			name += " (recorded)"
 		}
@@ -333,7 +390,7 @@ func explainRerun(t *report.Trajectories, ascii bool) string {
 	var lines []string
 	head := "A task ends in the same state when the same tool calls were made."
 	if len(t.EffectTools) > 0 {
-		head = "A task ends in the same state when the same calls were made to: " + strings.Join(t.EffectTools, ", ") + "."
+		head = "A task ends in the same state when the same calls were made to: " + term.CleanLine(strings.Join(t.EffectTools, ", ")) + "."
 	}
 	lines = append(lines, fmt.Sprintf("%s, per task. %s", plural(tasks, "task"), head), "")
 	for _, row := range rows {
@@ -344,6 +401,12 @@ func explainRerun(t *report.Trajectories, ascii bool) string {
 		lines = append(lines, strings.TrimRight(line, " "))
 	}
 	_ = ascii
+	lines = append(lines, "")
+	for _, s := range t.Summary {
+		if s.Verdict != "" {
+			lines = append(lines, term.CleanLine(s.Arm.Label)+": "+term.CleanLine(s.Verdict))
+		}
+	}
 	return strings.Join(lines, "\n")
 }
 
@@ -357,6 +420,7 @@ func readRerunFile(path string) *report.Trajectories {
 	if json.Unmarshal(data, &t) != nil || t.Schema != report.TrajectorySchema {
 		return nil
 	}
+	report.RerunVerdicts(&t)
 	return &t
 }
 

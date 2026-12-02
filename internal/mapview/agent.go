@@ -182,6 +182,16 @@ func agentLines(s State, c ctx) []string {
 
 	chosen := models[min(s.Model, len(models)-1)]
 	label := term.CleanLine(chosen.Arm.Label)
+	// The chosen model in a sentence.
+	for _, v := range report.Verdicts(s.Data.Map) {
+		if v.Model != chosen.Arm.Model {
+			continue
+		}
+		lines = append(lines, "")
+		for _, l := range term.Wrap(term.CleanLine(v.Line), min(c.w-6, 96)) {
+			lines = append(lines, "    "+l)
+		}
+	}
 	lines = append(lines, "", "", " "+c.p.Bold(label+", by what "+production+" did"), "")
 	actW := 8
 	for _, a := range chosen.ByAction {

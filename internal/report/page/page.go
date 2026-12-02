@@ -92,6 +92,8 @@ type mapData struct {
 	Cases      []pageCase       `json:"cases"`
 	// The agents' runs turn by turn, when the map holds agent steps.
 	Runs *report.AgentRuns `json:"runs,omitempty"`
+	// Each model in a sentence.
+	Verdicts []report.Verdict `json:"verdicts"`
 }
 
 type runData struct {
@@ -108,7 +110,7 @@ func MapPage(run *types.RunFile, m *report.Map) ([]byte, error) {
 		Catalog: run.Catalog.Version, Created: run.CreatedAt,
 		Rule: report.MapRule, Footer: report.MapFooter, Parts: withNotes(m.Parts),
 		Judge: m.JudgeModel, JudgedNote: report.JudgedNote(m),
-		Runs: report.BuildRuns(run),
+		Runs: report.BuildRuns(run), Verdicts: report.Verdicts(m),
 	}
 	verdicts := map[string]map[string]judged{}
 	if run.Judge != nil {

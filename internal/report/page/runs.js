@@ -171,6 +171,8 @@ function ezswapRuns(app, R) {
   }
   function drawAll() {
     drawModels();
+    var v = (R.verdicts || []).filter(function (x) { return x.model === chosen.model; })[0];
+    verdict.textContent = v ? chosen.label + ": " + v.line : "";
     q2.textContent = chosen.label + ", by what " + R.production + " did";
     drawActions();
     var i = firstThatDiffers(0); selectedRun = i < 0 ? 0 : i;
@@ -182,7 +184,8 @@ function ezswapRuns(app, R) {
   nextOff.addEventListener("click", function () { var i = firstThatDiffers(selectedRun + 1); if (i >= 0) { selectedRun = i; drawRun(); } });
   box.addEventListener("change", function () { countText = box.checked; drawAll(); });
 
-  [list, foot, q2, acts, q3, runhead, ticket, turns, full].forEach(function (n) { root.appendChild(n); });
+  var verdict = el("p", "rv-verdict");
+  [list, foot, verdict, q2, acts, q3, runhead, ticket, turns, full].forEach(function (n) { root.appendChild(n); });
   app.appendChild(root);
   drawAll();
 }

@@ -195,9 +195,11 @@ func (s *session) guidedRerun(command string, o flow.Options) (outcome, error) {
 	if command == "" {
 		return outcome{}, usagef("Rerun needs the command that runs your agent.")
 	}
-	if _, _, err := s.applyConfig("rerun"); err != nil {
+	if err := s.rerunSettings(); err != nil {
 		return outcome{}, err
 	}
+	// The command was on screen and accepted or typed by hand.
+	delete(s.fromSettings, "command")
 	s.v.strings["command"] = command
 	if _, given := s.v.str("upstream"); !given && s.recordedUpstream != "" {
 		// The provider just recorded from.

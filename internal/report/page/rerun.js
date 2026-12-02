@@ -31,6 +31,8 @@ function ezswapRerun(app, D) {
   function num(value, rel) { var c = el("div", "rr-num"); c.appendChild(el("b", "", value)); c.appendChild(el("small", "", rel || "")); return c; }
   function drawPasses() {
     passes.textContent = "";
+    var picked = D.summary.filter(function (s) { return s.arm.id === chosen; })[0];
+    verdict.textContent = picked && picked.verdict ? picked.arm.label + ": " + picked.verdict : "";
     [["", ""], ["tasks that ended in the same state", ""], ["", ""], ["turns", " rr-r"], ["tokens", " rr-r rr-hide"], ["cost", " rr-r"], ["time", " rr-r rr-hide"]]
       .forEach(function (h) { passes.appendChild(el("div", "rr-colhead" + h[1], h[0])); });
     D.summary.forEach(function (s) {
@@ -129,7 +131,8 @@ function ezswapRerun(app, D) {
 
   var effects = (D.effectTools || []).length ? "the same calls to " + D.effectTools.join(", ") : "the same tool calls, with the same arguments";
   var foot = el("p", "rr-foot", "A task ended in the same state when the agent made " + effects + ", in any order. Each model ran the whole task itself, so its tools ran too.");
-  [passes, q, head, text, strips, full, foot].forEach(function (n) { root.appendChild(n); });
+  var verdict = el("p", "rr-verdict");
+  [passes, verdict, q, head, text, strips, full, foot].forEach(function (n) { root.appendChild(n); });
   app.appendChild(root);
   drawPasses(); drawTask();
 }

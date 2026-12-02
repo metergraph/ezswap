@@ -95,7 +95,14 @@ upstream: https://api.openai.com
 command: python agent.py
 ```
 
-With that file, `ezswap rerun` needs no arguments. The guided workflow
+With that file, `ezswap rerun` needs no arguments.
+
+A settings file can come with a repository you cloned, so `rerun` treats
+its `command` and `upstream` with care. It always shows the command it will
+run and the host that will receive your agent's API key, says when either
+came from the file, and then asks. `--yes` does not skip that question for
+a command or an upstream from a file. Without a terminal, pass them on the
+command line. The guided workflow
 (`ezswap` with no command) offers **Rerun** on its first screen and again
 after Record, with the command filled in. With no `models` in the file it reruns on the models it
 would suggest for reducing cost.

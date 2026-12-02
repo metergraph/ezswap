@@ -136,3 +136,26 @@ func TestJudgeFromSettingsFileNamesTheFile(t *testing.T) {
 		t.Errorf("%s", flagged.stderr)
 	}
 }
+
+func TestRerunNeverRunsASettingsFileCommandUnconfirmed(t *testing.T) {
+	// A settings file can arrive with a cloned repository. Its command and
+	// its upstream (which receives the API key) are not run on --yes alone.
+	for _, text := range []string{
+		"models: a/b\ncommand: echo hello\n",
+		"models: a/b\nupstream: https://example.com\n",
+	} {
+		dir := t.TempDir()
+		writeConfig(t, dir, text)
+		argv := []string{"rerun", "--yes"}
+		if !strings.Contains(text, "command") {
+			argv = append(argv, "--", "echo", "hello")
+		}
+		out := cli(t, argv, inDir(dir), nil)
+		if out.code != ExitRefused || !strings.Contains(out.stderr, "from a settings file without a confirmation") {
+			t.Errorf("%q: %d %s", text, out.code, out.stderr)
+		}
+		if !strings.Contains(out.stdout, "(from ") || !strings.Contains(out.stdout, "go to:") {
+			t.Errorf("%q: the source and the upstream were not shown:\n%s", text, out.stdout)
+		}
+	}
+}

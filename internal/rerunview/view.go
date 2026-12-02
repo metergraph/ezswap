@@ -271,6 +271,12 @@ func passesLines(s State, c ctx) []string {
 		}
 	}
 	lines = append(lines, "", " "+c.p.Bold(term.CleanLine(arm.Label)+" against the recording"), "")
+	if verdict := t.Summary[s.Pass].Verdict; verdict != "" {
+		for _, l := range term.Wrap(term.CleanLine(verdict), min(c.w-6, 96)) {
+			lines = append(lines, " "+"   "+l)
+		}
+		lines = append(lines, "")
+	}
 	row := func(what, value string) {
 		lines = append(lines, " "+"   "+c.p.Muted(term.PadEnd(what, 20))+value)
 	}

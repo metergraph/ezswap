@@ -166,7 +166,14 @@
 
     // An agent's runs lead the page: the grid below counts the same turns
     // part by part.
+    if (!agentRuns && (DATA.verdicts || []).length) {
+      // Each model in a sentence, before the grid it sums up.
+      app.appendChild(el("section", { class: "card" }, [el("h2", { text: "What this suggests" })].concat(DATA.verdicts.map(function (v) {
+        return el("p", null, [el("b", { text: v.label + " " + v.model + "  " }), v.line]);
+      }))));
+    }
     if (agentRuns) {
+      agentRuns.verdicts = DATA.verdicts || [];
       ezswapRuns(app, agentRuns);
       // The table of parts is the same turns counted another way: keep it,
       // out of the way.

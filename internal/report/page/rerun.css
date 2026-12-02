@@ -5,6 +5,7 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --rr-same: #60ac98; --rr-ink: #e9e9e6; } }
 :root[data-theme="dark"] { --rr-same: #60ac98; --rr-ink: #e9e9e6; }
 .rr { margin: 26px 0 0; }
+.rr-verdict { margin: 22px 0 0; font-size: 15px; max-width: 80ch; }
 .rr-q { margin: 52px 0 6px; font-size: 19px; letter-spacing: -0.01em; }
 .rr-colhead { color: var(--faint); font-size: 12px; padding: 0 0 4px; }
 .rr-colhead.rr-r { text-align: right; }

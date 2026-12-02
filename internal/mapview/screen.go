@@ -240,6 +240,19 @@ func gridLines(s State, c ctx) []string {
 	for _, l := range term.Wrap(what, proseW) {
 		lines = append(lines, " "+l)
 	}
+	// Each model in a sentence: the decision the grid adds up to.
+	lines = append(lines, "", " "+c.p.Muted("WHAT THIS SUGGESTS"))
+	for _, v := range report.Verdicts(m) {
+		head := v.Label + " " + term.CleanLine(v.Model) + "  "
+		for i, l := range term.Wrap(term.CleanLine(v.Line), max(20, min(c.w-2, 100)-term.Width(head))) {
+			if i == 0 {
+				lines = append(lines, " "+c.p.Bold(head)+l)
+			} else {
+				lines = append(lines, " "+strings.Repeat(" ", term.Width(head))+l)
+			}
+		}
+	}
+	lines = append(lines, "")
 	// The rule in a line; ? has the rest.
 	notes := []string{"beyond: changed more than production's own rerun did (sign test, 5%). Not a verdict on better or worse."}
 	if m.JudgeModel != "" {

@@ -255,6 +255,10 @@ type session struct {
 	// Where the guided workflow's recorder forwarded calls, for a rerun
 	// that follows it.
 	recordedUpstream string
+	// Rerun settings taken from a settings file, by name, with the file as
+	// shown. A command to run and the host that receives the API key are
+	// never taken from a file without being shown and confirmed by hand.
+	fromSettings map[string]string
 	// What the command did, for the event sent if telemetry is on.
 	event telemetry.Event
 }

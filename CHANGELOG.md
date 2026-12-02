@@ -7,6 +7,16 @@ may change the command line or the `run.json` format.
 
 ## Unreleased
 
+- Every view ends in a sentence per model: a candidate to switch, a
+  candidate for some parts and which it differs on, or not a like-for-like
+  swap, with the change in cost. A rerun's sentence reads each model
+  against a second run of the recorded one. It says "behaves like" and
+  "differs", never better or worse.
+- `rerun` shows the command it will run and the host that will receive the
+  agent's API key, says when either came from `ezswap.yaml`, and asks.
+  `--yes` does not skip that question for a command or upstream from a
+  settings file.
+
 - `ezswap rerun --models LIST -- <command>` runs your agent again through
   the recorder, once per model, by rewriting the model name in each
   request. It compares every task with the recording: whether it ended in
