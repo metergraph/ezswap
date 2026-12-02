@@ -72,6 +72,29 @@ func TestTrajectoriesCompareEachPassWithTheRecording(t *testing.T) {
 	if other := b.Runs["t1"]; other.Same || len(other.Missing) != 0 || len(other.Extra) != 1 || other.Extra[0] != "refund (amount 20, id B)" {
 		t.Errorf("task b ends with a refund the recording never made: %+v", other)
 	}
+	// Task a leaves the recorded path at turn 1 (no page) and comes back to
+	// the same end; task b leaves at turn 1 and ends with something more.
+	if run.Diverged != 1 || base.Diverged != 0 || run.Ending != EndAnswer {
+		t.Errorf("where a left the path: %d, the recording %d, ending %q", run.Diverged, base.Diverged, run.Ending)
+	}
+	if s := got.Summary[1]; s.OnPath != 0 || s.Returned != 1 || s.Added != 1 || s.Missed != 0 || s.Changed != 0 || s.MoreTurns != 1 || s.Endings[EndAnswer] != 2 {
+		t.Errorf("the other model's path: %+v", s)
+	}
+	if got.OnPathAt("t1", 1) != 0 || got.MaxTurns() != 3 {
+		t.Errorf("on the path after turn 1: %d, longest run %d", got.OnPathAt("t1", 1), got.MaxTurns())
+	}
+	// Two answers to compare; a verdict on one is counted, and the pair is
+	// not asked for again.
+	pairs := AnswerPairs(got)
+	if len(pairs) != 2 || pairs[0].Baseline != "Done." || pairs[0].Answer != "All set." || pairs[0].Request != "Task a" {
+		t.Fatalf("answers for the judge: %+v", pairs)
+	}
+	same := 0.2
+	got.Tasks[pairs[0].Task].Runs[pairs[0].Arm].AnswerPDifferent = &same
+	Derive(got)
+	if s := got.Summary[1]; s.Judged != 1 || s.AnswersSame != 1 || len(AnswerPairs(got)) != 1 {
+		t.Errorf("after one verdict: %+v", s)
+	}
 	sum := got.Summary[1]
 	if sum.Ran != 2 || sum.Same != 1 || sum.Finished != 2 || sum.Turns != 2.5 || sum.Tokens != (195+110)/2.0 || *sum.CostUSD != 0.0025 || sum.LatencyMs != 750 {
 		t.Errorf("the other model across both tasks: %+v", sum)
@@ -87,5 +110,22 @@ func TestTrajectoriesCompareEachPassWithTheRecording(t *testing.T) {
 	}
 	if missing := all.Tasks[1].Runs["t1"].Missing; len(missing) != 1 || missing[0] != "lookup (id B)" {
 		t.Errorf("the lookup the other model never made: %v", missing)
+	}
+}
+
+func TestARunThatStopsBeforeAnAnswerIsNotACleanEnding(t *testing.T) {
+	cut := agentCall("a", "small", 50, 5, 0.001, 300, "Half an ans")
+	reason := "length"
+	cut.Response.FinishReason = &reason
+	passes := []ArmCalls{
+		{Arm: TrajArm{ID: "recorded"}, Calls: []types.CapturedCall{agentCall("a", "prod", 1, 1, 0, 1, "Done."), agentCall("b", "prod", 1, 1, 0, 1, "Done.")}},
+		{Arm: TrajArm{ID: "t1"}, Calls: []types.CapturedCall{cut, agentCall("b", "small", 1, 1, 0, 1, "", [2]string{"lookup", `{"id":"B"}`})}},
+	}
+	got := BuildTrajectories(passes, nil, nil)
+	if e := got.Summary[1].Endings; e[EndCut] != 1 || e[EndNoAnswer] != 1 || e[EndAnswer] != 0 {
+		t.Errorf("endings: %v", e)
+	}
+	if got.Summary[0].Endings[EndAnswer] != 2 {
+		t.Errorf("the recording's endings: %v", got.Summary[0].Endings)
 	}
 }

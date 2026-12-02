@@ -7,6 +7,14 @@ may change the command line or the `run.json` format.
 
 ## Unreleased
 
+- A rerun's page and terminal view are three panels, one question each.
+  The path: every task as a line that leaves the recording's path at the
+  turn the model called other tools, drawn a turn at a time, and whether it
+  still ended in the same state. What a task takes: turns, tokens, cost,
+  and median and 95th percentile time. How it finishes: tasks that ended
+  with an answer, were cut off, refused or stopped on a tool call.
+- `rerun --judge` and `ezswap judge <rerun.json>` ask the judge whether
+  each task's final answer says the same as the recording's.
 - Every view ends in a sentence per model: a candidate to switch, a
   candidate for some parts and which it differs on, or not a like-for-like
   swap, with the change in cost. A rerun's sentence reads each model

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
@@ -34,6 +35,8 @@ type Model struct {
 	Reason string
 	// Opens a file in the default browser; nil uses the system's opener.
 	Open func(path string) error
+	// A reveal of the path panel is under way.
+	revealing bool
 }
 
 var _ tea.Model = Model{}
@@ -43,12 +46,31 @@ func NewModel(d *Data, paint term.Paint, columns, rows int) Model {
 	return Model{State: NewState(d, columns, rows), Paint: paint, ASCII: d.ASCII}
 }
 
-func (m Model) Init() tea.Cmd { return nil }
+// revealMsg draws the next turn of the path panel.
+type revealMsg struct{}
+
+func reveal() tea.Cmd {
+	return tea.Tick(450*time.Millisecond, func(time.Time) tea.Msg { return revealMsg{} })
+}
+
+// Init starts the path panel empty and reveals it a turn at a time.
+func (m Model) Init() tea.Cmd {
+	if m.revealing {
+		return reveal()
+	}
+	return nil
+}
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.State = Resize(m.State, msg.Width, msg.Height)
+	case revealMsg:
+		if m.State.Revealing() {
+			m.State = Reduce(m.State, "tick")
+			return m, reveal()
+		}
+		m.revealing = false
 	case explore.SignalMsg:
 		m.Reason = msg.Name
 		return m, tea.Quit
@@ -59,6 +81,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.Reason = ReasonQuit
 				return m, tea.Quit
 			}
+		}
+		if m.State.Shown == 0 && !m.revealing {
+			m.revealing = true
+			return m, reveal()
 		}
 		if m.State.OpenPage {
 			m.State.OpenPage = false
@@ -104,6 +130,7 @@ type RunOptions struct {
 // Run opens the explorer and returns how it ended.
 func Run(ctx context.Context, d *Data, o RunOptions) (string, error) {
 	model := NewModel(d, term.NewPaint(o.Profile), max(1, o.Columns), max(1, o.Rows))
+	model.State.Shown, model.revealing = 0, true
 	model.Open = o.Open
 	options := []tea.ProgramOption{
 		tea.WithContext(ctx),

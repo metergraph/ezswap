@@ -107,7 +107,7 @@ func Verdicts(m *Map) []Verdict {
 
 // RerunVerdicts works the verdicts of a rerun out again, for a file written
 // before it had them.
-func RerunVerdicts(t *Trajectories) { rerunVerdicts(t) }
+func RerunVerdicts(t *Trajectories) { Derive(t) }
 
 // rerunVerdicts writes each pass's verdict into the summary: whether it ends
 // tasks differently more often than the baseline's own model does when it

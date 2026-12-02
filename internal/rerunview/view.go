@@ -6,6 +6,7 @@ package rerunview
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 
@@ -19,8 +20,22 @@ const (
 	ViewTask
 )
 
+// Panels of the first screen: one question each.
+const (
+	PanelPath = iota
+	PanelCost
+	PanelFinish
+	panels
+)
+
+var panelNames = [panels]string{"Path", "Cost", "Finish"}
+
 // sameHue is the logo's green: a task that ended in the recording's state.
-const sameHue = "#60AC98"
+// offHue is a task that ended in another.
+const (
+	sameHue = "#60AC98"
+	offHue  = "#E0825C"
+)
 
 // Data is what the view shows.
 type Data struct {
@@ -36,6 +51,11 @@ type Data struct {
 type State struct {
 	Data *Data
 	View int
+	// The panel of the first screen.
+	Panel int
+	// Columns of the path panel drawn so far: the turns, then the end. The
+	// program counts it up to reveal the panel a turn at a time.
+	Shown int
 	// The chosen pass, an index into Rerun.Arms, and the task shown.
 	Pass, Task int
 	Scroll     int
@@ -49,6 +69,7 @@ type State struct {
 // NewState opens on the passes, the first model chosen.
 func NewState(d *Data, columns, rows int) State {
 	s := State{Data: d, Columns: max(1, columns), Rows: max(1, rows)}
+	s.Shown = pathTurns(d.Rerun) + 1
 	for i, arm := range d.Rerun.Arms {
 		if !arm.Baseline && !arm.Again {
 			s.Pass = i
@@ -59,6 +80,21 @@ func NewState(d *Data, columns, rows int) State {
 }
 
 func (s State) arm() report.TrajArm { return s.Data.Rerun.Arms[s.Pass] }
+
+// pathTurns is how many turns the path panel shows: up to the last turn a
+// run left the recording's path, at least two and at most four.
+func pathTurns(t *report.Trajectories) int {
+	last := 2
+	for _, task := range t.Tasks {
+		for _, run := range task.Runs {
+			last = max(last, run.Diverged)
+		}
+	}
+	return min(last, 4)
+}
+
+// Revealing says the path panel is still being drawn.
+func (s State) Revealing() bool { return s.Shown <= pathTurns(s.Data.Rerun) }
 
 // differs says the chosen pass ended a task in another state, or never ran it.
 func (s State) differs(task int) bool {
@@ -99,6 +135,29 @@ func Reduce(s State, key string) State {
 		return s
 	case "o":
 		s.OpenPage = s.Data.HTMLPath != ""
+		return s
+	case "tick":
+		s.Shown = min(s.Shown+1, pathTurns(s.Data.Rerun)+1)
+		return s
+	case "1", "2", "3":
+		if s.View == ViewPasses {
+			s.Panel, s.Scroll = int(key[0]-'1'), 0
+		}
+		return s
+	case "tab":
+		if s.View == ViewPasses {
+			s.Panel, s.Scroll = (s.Panel+1)%panels, 0
+		}
+		return s
+	case "shift-tab":
+		if s.View == ViewPasses {
+			s.Panel, s.Scroll = (s.Panel+panels-1)%panels, 0
+		}
+		return s
+	case "r":
+		if s.View == ViewPasses && s.Panel == PanelPath {
+			s.Shown = 0
+		}
 		return s
 	case "up", "k":
 		s.Pass, s.Scroll = max(0, s.Pass-1), 0
@@ -205,8 +264,23 @@ func bar(c ctx, same, of, width int, quiet bool) string {
 	return c.p.Hue(sameHue, left) + c.p.Muted(right)
 }
 
-// passesLines is the first screen: one row per pass, then what the chosen
-// pass did differently, by tool.
+// change is a figure against the recording's: "−95%", "+17%" or "same".
+func change(c ctx, v, base float64) string {
+	if base == 0 {
+		return ""
+	}
+	pct := int(math.Round((v/base - 1) * 100))
+	switch {
+	case pct == 0:
+		return "same"
+	case pct < 0:
+		return fmt.Sprintf("%s%d%%", c.g("−", "-"), -pct)
+	}
+	return fmt.Sprintf("+%d%%", pct)
+}
+
+// passesLines is the first screen: three panels, one question each, with a
+// row per pass, then what the chosen pass did against the recording.
 func passesLines(s State, c ctx) []string {
 	t := s.Data.Rerun
 	total := len(t.Tasks)
@@ -214,80 +288,189 @@ func passesLines(s State, c ctx) []string {
 	if name == "" {
 		name = "The agent"
 	}
-	lines := []string{"", " " + c.p.Bold(term.CleanLine(name)+", run again on each model"), ""}
+	tabs := make([]string, panels)
+	for i, n := range panelNames {
+		tabs[i] = fmt.Sprintf("%d %s", i+1, n)
+		if i == s.Panel {
+			tabs[i] = c.p.Bold(c.p.Hue(sameHue, tabs[i]))
+		} else {
+			tabs[i] = c.p.Muted(tabs[i])
+		}
+	}
+	lines := []string{"", " " + c.p.Bold(term.CleanLine(name)+", run again on each model"), "", " " + strings.Join(tabs, "    "), ""}
 	nameW := 10
 	for _, arm := range t.Arms {
 		nameW = max(nameW, term.Width(term.CleanLine(label(arm))))
 	}
 	nameW = min(nameW, 34)
-	barW := max(8, min(30, c.w-nameW-58))
-	head := "   " + term.PadEnd("", nameW) + "  " + term.PadEnd("TASKS ENDING IN THE SAME STATE", barW+11) +
-		term.PadStart("TURNS", 7) + term.PadStart("TOKENS", 8) + term.PadStart("COST", 9) + term.PadStart("TIME", 7)
-	lines = append(lines, " "+c.p.Muted(head))
-	for i, sum := range t.Summary {
+	// row draws one pass: its name, marked when chosen, then the cells.
+	row := func(i int, cells string) {
+		sum := t.Summary[i]
 		mark, text := "   ", term.PadEnd(c.cut(label(sum.Arm), nameW), nameW)
-		quiet := sum.Arm.Baseline || sum.Arm.Again
 		switch {
 		case i == s.Pass:
 			mark, text = c.p.Bold(c.g(" › ", " > ")), c.p.Bold(text)
-		case quiet:
+		case sum.Arm.Baseline || sum.Arm.Again:
 			text = c.p.Muted(text)
 		}
-		same := strings.Repeat(" ", barW+11)
-		if !sum.Arm.Baseline {
-			same = bar(c, sum.Same, total, barW, quiet) + " " + c.p.Bold(term.PadStart(fmt.Sprint(sum.Same), 3)) + c.p.Muted(term.PadEnd(fmt.Sprintf(" of %d", total), 7))
-		}
-		lines = append(lines, " "+mark+text+"  "+same+
-			term.PadStart(fmt.Sprintf("%.1f", sum.Turns), 7)+term.PadStart(tokens(sum.Tokens), 8)+
-			term.PadStart(usd(sum.CostUSD), 9)+term.PadStart(fmt.Sprintf("%.1fs", sum.LatencyMs/1000), 7))
+		lines = append(lines, " "+mark+text+"  "+cells)
 	}
-	lines = append(lines, "", " "+c.p.Muted("   Turns, tokens, cost and time are per task."))
-
+	head := func(question, columns string) {
+		lines = append(lines, " "+"   "+c.p.Bold(question), "", " "+c.p.Muted("   "+term.PadEnd("", nameW)+"  "+columns))
+	}
+	// share is "███░░ 36 of 48", or blank cells of the same width.
+	share := func(n, of, width int, quiet, show bool) string {
+		if !show {
+			return strings.Repeat(" ", width+11)
+		}
+		return bar(c, n, of, width, quiet) + " " + c.p.Bold(term.PadStart(fmt.Sprint(n), 3)) + c.p.Muted(term.PadEnd(fmt.Sprintf(" of %d", of), 7))
+	}
 	arm := s.arm()
-	if arm.Baseline {
+	chosen := t.Summary[s.Pass]
+	fact := func(what, value string) {
+		lines = append(lines, " "+"   "+c.p.Muted(term.PadEnd(what, 30))+value)
+	}
+
+	switch s.Panel {
+	case PanelCost:
+		head("What does a task take?", term.PadStart("TURNS", 7)+term.PadStart("TOKENS", 9)+term.PadStart("COST", 10)+term.PadStart("TIME", 8)+term.PadStart("P95", 8))
+		base := t.Summary[0]
+		for i, sum := range t.Summary {
+			took := sum.MedianLatencyMs
+			if took == 0 {
+				took = sum.LatencyMs
+			}
+			row(i, term.PadStart(fmt.Sprintf("%.1f", sum.Turns), 7)+term.PadStart(tokens(sum.Tokens), 9)+term.PadStart(usd(sum.CostUSD), 10)+
+				term.PadStart(fmt.Sprintf("%.1fs", took/1000), 8)+term.PadStart(fmt.Sprintf("%.1fs", sum.P95LatencyMs/1000), 8))
+		}
+		lines = append(lines, "", " "+c.p.Muted("   Per task. Turns, tokens and cost are means; time is the median."))
+		if arm.Baseline {
+			return lines
+		}
+		lines = append(lines, "", " "+c.p.Bold(term.CleanLine(arm.Label)+" against the recording"), "")
+		fact("turns", change(c, chosen.Turns, base.Turns))
+		fact("tokens", change(c, chosen.Tokens, base.Tokens))
+		if chosen.CostUSD != nil && base.CostUSD != nil {
+			fact("cost", change(c, *chosen.CostUSD, *base.CostUSD))
+		}
+		fact("time", change(c, chosen.MedianLatencyMs, base.MedianLatencyMs))
+		fact("took more turns", fmt.Sprintf("%d of %d tasks", chosen.MoreTurns, chosen.Ran))
+		fact("took fewer turns", fmt.Sprintf("%d of %d tasks", chosen.FewerTurns, chosen.Ran))
+		return lines
+
+	case PanelFinish:
+		judged := false
+		for _, sum := range t.Summary {
+			judged = judged || sum.Judged > 0
+		}
+		barW := max(6, min(20, (c.w-nameW-36)/2))
+		columns := term.PadEnd("ENDED WITH AN ANSWER", barW+13)
+		if judged {
+			columns += "ANSWER SAYS THE SAME"
+		}
+		head("Does it finish, and say the same thing?", columns)
+		for i, sum := range t.Summary {
+			quiet := sum.Arm.Baseline || sum.Arm.Again
+			cells := share(sum.Endings[report.EndAnswer], sum.Ran, barW, quiet, true) + "  "
+			cells += share(sum.AnswersSame, sum.Judged, barW, quiet, judged && !sum.Arm.Baseline && sum.Judged > 0)
+			row(i, cells)
+		}
+		lines = append(lines, "")
+		if judged {
+			lines = append(lines, " "+c.p.Muted("   A judge model read each final answer beside the recording's. Wording"), " "+c.p.Muted("   does not count. Read each model against the recorded model run again."))
+		} else {
+			lines = append(lines, " "+c.p.Muted("   The final answers were not compared. To compare them: ezswap judge rerun.json"))
+		}
+		if arm.Baseline {
+			return lines
+		}
+		lines = append(lines, "", " "+c.p.Bold(term.CleanLine(arm.Label)), "")
+		for _, how := range []string{report.EndAnswer, report.EndNoAnswer, report.EndCut, report.EndRefused} {
+			if n := chosen.Endings[how]; n > 0 || how == report.EndAnswer {
+				what := "ended with an answer"
+				if how != report.EndAnswer {
+					what = "ended: " + how
+				}
+				fact(what, fmt.Sprintf("%d of %d tasks", n, chosen.Ran))
+			}
+		}
+		if chosen.Judged > 0 {
+			fact("answer says the same", fmt.Sprintf("%d of %d judged", chosen.AnswersSame, chosen.Judged))
+			fact("answer says something else", fmt.Sprintf("%d of %d judged", chosen.Judged-chosen.AnswersSame, chosen.Judged))
+		}
+		return lines
+	}
+
+	// The path: how many tasks are still on the recording's path after each
+	// turn, then how many ended in the same state.
+	turns := pathTurns(t)
+	barW := max(4, min(12, (c.w-nameW-24-turns*5)/(turns+1)))
+	columns := ""
+	for k := 1; k <= turns; k++ {
+		columns += term.PadEnd(fmt.Sprintf("TURN %d", k), barW+6)
+	}
+	head("Does it take the same path?", columns+"SAME END STATE")
+	for i, sum := range t.Summary {
+		if sum.Arm.Baseline {
+			row(i, c.p.Muted("the recorded path"))
+			continue
+		}
+		quiet := sum.Arm.Again
+		cells := ""
+		for k := 1; k <= turns; k++ {
+			if k > s.Shown {
+				cells += strings.Repeat(" ", barW+6)
+				continue
+			}
+			on := t.OnPathAt(sum.Arm.ID, k)
+			cells += bar(c, on, sum.Ran, barW, quiet) + " " + term.PadEnd(fmt.Sprint(on), 5)
+		}
+		cells += share(sum.Same, total, barW, quiet, s.Shown > turns)
+		row(i, cells)
+	}
+	lines = append(lines, "", " "+c.p.Muted("   Under each turn: tasks still on the recorded path after it."))
+	if arm.Baseline || s.Shown <= turns {
 		return lines
 	}
 	never, also := map[string]int{}, map[string]int{}
-	ended, more, fewer := 0, 0, 0
 	for _, task := range t.Tasks {
-		run, base := task.Runs[arm.ID], task.Runs[t.Arms[0].ID]
-		if run == nil || base == nil {
-			continue
-		}
-		if !run.Same {
-			ended++
-		}
-		switch {
-		case len(run.Turns) > len(base.Turns):
-			more++
-		case len(run.Turns) < len(base.Turns):
-			fewer++
-		}
-		for _, m := range run.Missing {
-			never[toolOf(m)]++
-		}
-		for _, m := range run.Extra {
-			also[toolOf(m)]++
+		if run := task.Runs[arm.ID]; run != nil {
+			for _, m := range run.Missing {
+				never[toolOf(m)]++
+			}
+			for _, m := range run.Extra {
+				also[toolOf(m)]++
+			}
 		}
 	}
 	lines = append(lines, "", " "+c.p.Bold(term.CleanLine(arm.Label)+" against the recording"), "")
-	if verdict := t.Summary[s.Pass].Verdict; verdict != "" {
+	if verdict := chosen.Verdict; verdict != "" {
 		for _, l := range term.Wrap(term.CleanLine(verdict), min(c.w-6, 96)) {
 			lines = append(lines, " "+"   "+l)
 		}
 		lines = append(lines, "")
 	}
-	row := func(what, value string) {
-		lines = append(lines, " "+"   "+c.p.Muted(term.PadEnd(what, 20))+value)
+	of := fmt.Sprintf(" of %d tasks", chosen.Ran)
+	fact("stayed on the path, same end", c.p.Hue(sameHue, fmt.Sprint(chosen.Same-chosen.Returned))+of)
+	fact("left the path, same end", c.p.Hue(sameHue, fmt.Sprint(chosen.Returned))+of)
+	fact("ended differently", c.p.Hue(offHue, fmt.Sprint(chosen.Ran-chosen.Same))+of)
+	var how []string
+	for _, part := range []struct {
+		n    int
+		what string
+	}{{chosen.Missed, "did less"}, {chosen.Added, "did more"}, {chosen.Changed, "did it another way"}} {
+		if part.n > 0 {
+			how = append(how, fmt.Sprintf("%d %s", part.n, part.what))
+		}
 	}
-	row("ended differently", fmt.Sprintf("%d of %d tasks", ended, total))
-	row("took more turns", fmt.Sprintf("%d tasks", more))
-	row("took fewer turns", fmt.Sprintf("%d tasks", fewer))
+	if len(how) > 0 {
+		fact("", strings.Join(how, ", "))
+	}
 	if text := counts(never); text != "" {
-		row("never did", text)
+		fact("never did", text)
 	}
 	if text := counts(also); text != "" {
-		row("also did", text)
+		fact("also did", text)
 	}
 	return lines
 }
@@ -424,7 +607,9 @@ var helpText = []string{
 	"A rerun is your agent run again on each model. A task ended in the same",
 	"state when it made the same calls to the effect tools as the recording.",
 	"",
+	"1, 2, 3     the path, what a task takes, how it finishes (or Tab)",
 	"Up, down    choose a pass",
+	"r           draw the path again, a turn at a time",
 	"Enter       its tasks, starting on one that ended differently",
 	"Left, right step through tasks, n the next that ended differently",
 	"Esc back, o opens the HTML page, q quits",
@@ -445,7 +630,7 @@ func ScreenLines(s State, o Screen) []string {
 	}
 	lines := []string{" " + logo + "  " + c.p.Muted(strings.Join(facts, c.g(" · ", " | "))), " " + c.p.Line(strings.Repeat(c.g("─", "-"), max(1, columns-4)))}
 	var body []string
-	keys := []string{c.g("↑↓", "up, down") + " pass", "enter tasks", "q quit"}
+	keys := []string{c.g("↑↓", "up, down") + " pass", "1 2 3 panel", "enter tasks", "q quit"}
 	switch {
 	case len(t.Tasks) == 0:
 		body = []string{"", " The passes recorded no task to compare."}

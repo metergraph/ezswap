@@ -65,7 +65,7 @@ The README lists every way to install it.
 | `estimate <traces> --map` | Lists the parts of the app (name, how it was named, cases, compared fields, expected cost) and prices a map. Makes no provider call. Writes the names file. |
 | `map <traces>` | Estimates, asks before spending, replays a sample of every part on every model and twice on production's model, then writes `run.json` and prints the map. See [the sensitivity map](sensitivity-map.md). |
 | `run <traces>` | Estimates, asks before spending, replays every case on every model plus the noise floor, then writes `run.json` and prints the report. |
-| `judge <run.json>` | Judges the free-text parts of a run that `map` made, writes the verdicts into the same `run.json` and prints the map. Pairs already judged are not asked again. See [judged parts](sensitivity-map.md#judged-free-text-parts). |
+| `judge <run.json>` | Judges the free-text parts of a run that `map` made, writes the verdicts into the same `run.json` and prints the map. Pairs already judged are not asked again. See [judged parts](sensitivity-map.md#judged-free-text-parts). For a `rerun.json`, judges each task's final answer against the recording's (see [Rerun](rerun.md#comparing-the-final-answers)). |
 | `report <run.json>` | Opens the interactive explorer on an existing run. Without an interactive terminal, or with `--no-interactive`, it prints the report instead. On a run that `map` made it prints the map, never the explorer. |
 
 The report and the map live in the terminal. ezswap writes three files and

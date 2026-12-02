@@ -115,6 +115,14 @@ func (s *session) rerun(command []string) (outcome, error) {
 		})
 	}
 
+	judgeKey := ""
+	if s.v.bool("judge") {
+		// Asked for before anything runs: a missing key should not cost a rerun.
+		if judgeKey, err = s.judgeKey("rerun"); err != nil {
+			return outcome{}, err
+		}
+	}
+
 	shownCommand := strings.Join(command, " ")
 	if len(command) == 3 && command[0] == "sh" && command[1] == "-c" {
 		shownCommand = command[2]
@@ -224,21 +232,13 @@ func (s *session) rerun(command []string) (outcome, error) {
 		now = s.io.Now
 	}
 	t.CreatedAt, t.Tool = now().UTC().Format(time.RFC3339), "ezswap "+Version
-	data, err := json.MarshalIndent(t, "", " ")
-	if err != nil {
-		return outcome{}, err
+	if judgeKey != "" {
+		s.judgeRerun(ctx, t, judgeKey)
 	}
 	runPath := filepath.Join(out, "rerun.json")
-	if err := os.WriteFile(runPath, append(data, '\n'), 0o600); err != nil {
-		return outcome{}, &cliError{ExitError, "rerun_failed", "Could not write " + s.shownPath(runPath) + "."}
-	}
-	htmlPath := filepath.Join(out, "rerun.html")
-	if html, err := page.RerunPage(t); err == nil {
-		if os.WriteFile(htmlPath, html, 0o600) != nil {
-			htmlPath = ""
-		}
-	} else {
-		htmlPath = ""
+	htmlPath, err := s.writeRerun(runPath, t)
+	if err != nil {
+		return outcome{}, err
 	}
 	s.say("")
 	s.say(explainRerun(t, s.display().ascii))

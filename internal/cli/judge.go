@@ -6,6 +6,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/metergraph/ezswap/internal/judge"
 	"github.com/metergraph/ezswap/internal/report"
+	"github.com/metergraph/ezswap/internal/report/page"
 	"github.com/metergraph/ezswap/internal/run"
 	"github.com/metergraph/ezswap/internal/types"
 )
@@ -195,6 +197,9 @@ func (s *session) judgeCommand(file string) (outcome, error) {
 			return outcome{}, usagef("judge takes a run.json and no --" + name + ".")
 		}
 	}
+	if t := readRerunFile(file); t != nil {
+		return s.judgeRerunFile(file, t)
+	}
 	r, err := readRunFile(file)
 	if err != nil {
 		return outcome{}, err
@@ -267,4 +272,106 @@ func rewriteRun(path string, r *types.RunFile) error {
 		return fmt.Errorf("Could not write %s.", path)
 	}
 	return nil
+}
+
+// judgeRerun asks the judge whether each pass's final answer to a task says
+// the same as the recording's, and stores the verdicts in the rerun.
+func (s *session) judgeRerun(ctx context.Context, t *report.Trajectories, key string) judged {
+	pending := report.AnswerPairs(t)
+	result := judged{pairs: len(pending)}
+	if len(pending) == 0 {
+		report.Derive(t)
+		return result
+	}
+	model := judge.DefaultModel
+	s.say(fmt.Sprintf("Judging %s of final answers with %s, each in both orders.", plural(len(pending), "pair"), model))
+	s.say(judgeNote)
+	pairs := make([]judge.Pair, len(pending))
+	for i, p := range pending {
+		pairs[i] = judge.Pair{Request: "user: " + p.Request, A: p.Baseline, B: p.Answer}
+	}
+	options := judge.Options{BaseURL: s.io.JudgeURL, Model: model, APIKey: key}
+	showProgress := s.io.StderrTTY && !s.asJSON
+	if showProgress {
+		options.OnProgress = func(done, total int) {
+			fmt.Fprintf(s.io.Stderr, "\r  judged %d/%d pairs   ", done, total)
+		}
+	}
+	verdicts := judge.Judge(ctx, pairs, options)
+	if showProgress {
+		io.WriteString(s.io.Stderr, "\n")
+	}
+	for i, v := range verdicts {
+		if v.Err != nil {
+			result.failed++
+			if result.firstErr == nil {
+				result.firstErr = v.Err
+			}
+			continue
+		}
+		p := v.PDifferent
+		t.Tasks[pending[i].Task].Runs[pending[i].Arm].AnswerPDifferent = &p
+		result.costUSD += v.CostUSD
+	}
+	report.Derive(t)
+	line := fmt.Sprintf("Judged %d of %d pairs for %s.", len(pending)-result.failed, len(pending), usd(result.costUSD))
+	if result.failed > 0 {
+		line += fmt.Sprintf(" The judge could not answer for %d (%v). Run ezswap judge on the rerun file to try them again.", result.failed, result.firstErr)
+	}
+	s.say(line)
+	return result
+}
+
+// writeRerun writes a rerun file and the page beside it, and returns the
+// page's path, or "" when it could not be written.
+func (s *session) writeRerun(runPath string, t *report.Trajectories) (string, error) {
+	data, err := json.MarshalIndent(t, "", " ")
+	if err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(runPath, append(data, '\n'), 0o600); err != nil {
+		return "", &cliError{ExitError, "rerun_failed", "Could not write " + s.shownPath(runPath) + "."}
+	}
+	htmlPath := filepath.Join(filepath.Dir(runPath), "rerun.html")
+	html, err := page.RerunPage(t)
+	if err != nil || os.WriteFile(htmlPath, html, 0o600) != nil {
+		return "", nil
+	}
+	return htmlPath, nil
+}
+
+// judgeRerunFile is `judge <rerun.json>`: compare the final answers of a
+// rerun already made, and write the file and its page again.
+func (s *session) judgeRerunFile(file string, t *report.Trajectories) (outcome, error) {
+	key, err := s.judgeKey("judge")
+	if err != nil {
+		return outcome{}, err
+	}
+	interrupt := s.installInterrupt(false)
+	result := s.judgeRerun(interrupt.soft, t, key)
+	interrupt.dispose()
+	interrupt.stopSoft()
+	interrupt.stopHard()
+	htmlPath := ""
+	if result.pairs == 0 {
+		s.say("Nothing to judge: every final answer has been compared.")
+	}
+	if result.pairs == 0 || result.failed < result.pairs {
+		if htmlPath, err = s.writeRerun(file, t); err != nil {
+			return outcome{}, err
+		}
+		s.say("Wrote " + s.shownPath(file))
+	}
+	s.say("")
+	s.say(explainRerun(t, s.display().ascii))
+	exitCode := ExitOK
+	if result.pairs > 0 && result.failed == result.pairs {
+		exitCode = ExitError
+	}
+	if exitCode == ExitOK {
+		if _, err := s.exploreRerun(t, htmlPath); err != nil {
+			return outcome{}, err
+		}
+	}
+	return outcome{exitCode, object{{"command", "judge"}, {"file", file}, {"judge", result.fields()}}}, nil
 }

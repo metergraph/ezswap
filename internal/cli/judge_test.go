@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/metergraph/ezswap/internal/judge"
+	"github.com/metergraph/ezswap/internal/report"
 	"github.com/metergraph/ezswap/internal/types"
 )
 
@@ -183,5 +184,52 @@ func TestJudgeFailureKeepsTheRun(t *testing.T) {
 	match(t, `reply +too few calls +0 paired`, result.stdout)
 	if _, err := os.Stat(filepath.Join(out, "run.json")); err != nil {
 		t.Fatal("the run was not written")
+	}
+}
+
+// A rerun's final answers are judged against the recording's, task by task,
+// and the verdicts are kept in the rerun file and shown on its page.
+func TestJudgeCommandComparesARerunsFinalAnswers(t *testing.T) {
+	var calls atomic.Int32
+	server := fakeGatewayJudge(t, http.StatusOK, &calls)
+	answer := func(text string) *report.Trajectory {
+		return &report.Trajectory{Finished: true, Same: true, Effects: []string{}, Missing: []string{}, Extra: []string{},
+			Turns: []report.TrajTurn{{Act: report.RunAct{Calls: []report.RunCall{}, Text: text}}}}
+	}
+	arms := []report.TrajArm{{ID: "recorded", Label: "big", Baseline: true}, {ID: "t1", Label: "small"}}
+	rerun := &report.Trajectories{Schema: report.TrajectorySchema, Arms: arms, EffectTools: []string{},
+		Tasks: []report.TrajTask{
+			{ID: "a", Text: "Ticket 1 (Reply customers)", Runs: map[string]*report.Trajectory{"recorded": answer("It ships tomorrow."), "t1": answer("It ships tomorrow.")}},
+			{ID: "b", Text: "Ticket 2 (Reply customers)", Runs: map[string]*report.Trajectory{"recorded": answer("Refunded."), "t1": answer("We cannot refund this.")}},
+		},
+		Summary: []report.TrajSummary{{Arm: arms[0], Ran: 2}, {Arm: arms[1], Ran: 2, Same: 2}},
+	}
+	data, err := json.Marshal(rerun)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "rerun.json")
+	if err := os.WriteFile(file, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	result := cli(t, args("judge", file, "--json"), withJudge(server), nil)
+	// The answer that matches word for word needs no judge: one pair, both orders.
+	if result.code != ExitOK || calls.Load() != 2 {
+		t.Fatalf("%d, %d calls\n%s", result.code, calls.Load(), result.stderr)
+	}
+	if j := decode(t, result.stdout)["judge"].(map[string]any); j["pairs"] != float64(1) || j["failed"] != float64(0) {
+		t.Fatalf("%v", j)
+	}
+	after := readRerunFile(file)
+	if after == nil || after.Summary[1].Judged != 2 || after.Summary[1].AnswersSame != 1 {
+		t.Fatalf("the rerun after judging: %+v", after)
+	}
+	html, err := os.ReadFile(filepath.Join(filepath.Dir(file), "rerun.html"))
+	if err != nil || !strings.Contains(string(html), "answerPDifferent") {
+		t.Errorf("the page was not written with the verdicts: %v", err)
+	}
+	// Judged once: a second run asks nothing.
+	if again := cli(t, args("judge", file), withJudge(server), nil); again.code != ExitOK || calls.Load() != 2 || !strings.Contains(again.stderr+again.stdout, "Nothing to judge") {
+		t.Errorf("%d, %d calls\n%s", again.code, calls.Load(), again.stderr)
 	}
 }

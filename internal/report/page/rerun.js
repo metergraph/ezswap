@@ -1,7 +1,11 @@
-// A rerun: the same agent run again on each model, task by task.
-//   1. One row per pass: tasks that ended in the recording's end state, and
-//      what a task took (turns, tokens, cost, time).
-//   2. One task: every pass's own path, turn by turn, and how it ended.
+// A rerun: the same agent run again on each model, task by task. Three
+// panels, each for one question a developer asks before changing a model:
+//   1. Does it take the same path? Every task as a line that leaves the
+//      recording's path at the turn the model called other tools.
+//   2. What does a task take? Turns, tokens, cost and time.
+//   3. Does it finish, and say the same thing? How runs ended, and the
+//      judge's reading of the final answers.
+// Then one task: every pass's own path, turn by turn, and how it ended.
 // ezswapRerun draws into `app` from the page's data.
 function ezswapRerun(app, D) {
   "use strict";
@@ -26,38 +30,168 @@ function ezswapRerun(app, D) {
   }
   var base = D.summary.filter(function (s) { return s.arm.baseline; })[0];
 
-  // ---- 1. Every pass.
-  var root = el("div", "rr"), passes = el("div", "rr-passes");
-  function num(value, rel) { var c = el("div", "rr-num"); c.appendChild(el("b", "", value)); c.appendChild(el("small", "", rel || "")); return c; }
-  function drawPasses() {
-    passes.textContent = "";
-    var picked = D.summary.filter(function (s) { return s.arm.id === chosen; })[0];
-    verdict.textContent = picked && picked.verdict ? picked.arm.label + ": " + picked.verdict : "";
-    [["", ""], ["tasks that ended in the same state", ""], ["", ""], ["turns", " rr-r"], ["tokens", " rr-r rr-hide"], ["cost", " rr-r"], ["time", " rr-r rr-hide"]]
-      .forEach(function (h) { passes.appendChild(el("div", "rr-colhead" + h[1], h[0])); });
-    D.summary.forEach(function (s) {
-      var ref = s.arm.baseline || s.arm.again;
-      var row = el("div", "rr-pass" + (ref ? " rr-ref" : ""));
-      if (!ref) {
-        row.setAttribute("role", "button"); row.tabIndex = 0; row.setAttribute("aria-pressed", String(s.arm.id === chosen));
-        var pick = function () { chosen = s.arm.id; drawPasses(); drawTask(); };
-        row.addEventListener("click", pick);
-        row.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
-      }
-      row.appendChild(el("div", "rr-name", s.arm.label + (s.arm.baseline ? " (recorded)" : "")));
-      var cell = el("div");
-      if (!s.arm.baseline) { var track = el("div", "rr-track"), fill = el("div", "rr-fill"); fill.style.width = (total ? 100 * s.same / total : 0) + "%"; track.appendChild(fill); cell.appendChild(track); }
-      row.appendChild(cell);
-      var n = el("div", "rr-n");
-      if (!s.arm.baseline) { n.appendChild(el("b", "", String(s.same))); n.appendChild(document.createTextNode("of " + total)); }
-      row.appendChild(n);
-      var b = s.arm.baseline ? null : base;
-      row.appendChild(num(s.turns.toFixed(1), b ? times(s.turns, b.turns) : "a task"));
-      var t = num(tokens(s.tokens), b ? times(s.tokens, b.tokens) : ""); t.className += " rr-hide"; row.appendChild(t);
-      row.appendChild(num(usd(s.costUsd), b && b.costUsd && s.costUsd != null ? times(s.costUsd, b.costUsd) : ""));
-      var d = num(seconds(s.latencyMs), b ? times(s.latencyMs, b.latencyMs) : ""); d.className += " rr-hide"; row.appendChild(d);
-      passes.appendChild(row);
+  var NS = "http://www.w3.org/2000/svg";
+  function svg(tag, attrs, parent) { var n = document.createElementNS(NS, tag); for (var k in attrs) n.setAttribute(k, attrs[k]); if (parent) parent.appendChild(n); return n; }
+  function summaryOf(id) { return D.summary.filter(function (s) { return s.arm.id === id; })[0]; }
+  function name(arm) { return arm.label + (arm.baseline ? " (recorded)" : ""); }
+  function runsOf(id) { return D.tasks.map(function (t) { return t.runs[id]; }).filter(Boolean); }
+  function countBy(list) {
+    var m = {}; list.forEach(function (e) { var k = e.split(" (")[0]; m[k] = (m[k] || 0) + 1; });
+    return Object.keys(m).sort(function (a, b) { return m[b] - m[a] || (a < b ? -1 : 1); }).map(function (k) { return k + " " + m[k]; }).join(", ");
+  }
+  var still = !window.matchMedia || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var others = D.arms.filter(function (a) { return !a.baseline; });
+  var lastTurn = 2;
+  D.tasks.forEach(function (t) { others.forEach(function (a) { var r = t.runs[a.id]; if (r) lastTurn = Math.max(lastTurn, r.diverged || 0); }); });
+  lastTurn = Math.min(lastTurn, 6);
+
+  var root = el("div", "rr"), verdict = el("p", "rr-verdict");
+  function panel(question) { var p = el("section", "rr-panel"); p.appendChild(el("h2", "rr-q", question)); root.appendChild(p); return p; }
+
+  // ---- 1. The path. Every task starts on the recording's path; a line
+  // leaves it at the turn the model called other tools, and ends with the
+  // tasks that ended in the same state, or with the ones that did not.
+  var rivers = [], uid = 0;
+  function river(host, arm, W, gap, labels, big) {
+    var runs = runsOf(arm.id), n = runs.length;
+    var x0 = 4, xE = W - labels, top = 26, lane = big ? Math.max(1.5, Math.min(3, 150 / Math.max(n, 1))) : Math.max(0.6, Math.min(1.4, 60 / Math.max(n, 1)));
+    var X = [0]; for (var k = 1; k <= lastTurn; k++) X.push(x0 + (xE - x0) * k / (lastTurn + 1));
+    var off = top + n * lane + gap;
+    var left = runs.filter(function (r) { return r.diverged > 0; }).sort(function (a, b) { return b.diverged - a.diverged || (b.same - a.same); });
+    var trunk = runs.slice().sort(function (a, b) { return (a.diverged === 0 ? -1 : b.diverged === 0 ? 1 : b.diverged - a.diverged); });
+    var same = runs.filter(function (r) { return r.same; }).sort(function (a, b) { return a.diverged - b.diverged; });
+    var diff = runs.filter(function (r) { return !r.same; });
+    var H = off + Math.max(left.length, diff.length, 4) * lane + 10;
+    var g0 = svg("svg", { viewBox: "0 0 " + W + " " + H, width: "100%", role: "img" });
+    svg("title", {}, g0).textContent = arm.label + ": " + same.length + " of " + n + " tasks ended in the same state";
+    var id = "rr-clip-" + (uid++), clip = svg("rect", { x: 0, y: 0, width: still ? W : 0, height: H }, svg("clipPath", { id: id }, g0));
+    var g = svg("g", { "clip-path": "url(#" + id + ")" }, g0), bend = big ? 34 : 16;
+    runs.forEach(function (r) {
+      var y = top + trunk.indexOf(r) * lane, end = r.same ? top + same.indexOf(r) * lane : off + diff.indexOf(r) * lane, d = "M" + x0 + " " + y, cur = y;
+      var turn = Math.min(r.diverged, lastTurn);
+      if (turn > 0) { var x = X[turn], to = off + left.indexOf(r) * lane; d += "H" + (x - bend) + "C" + (x - bend / 3) + " " + y + "," + (x - bend * 2 / 3) + " " + to + "," + x + " " + to; cur = to; }
+      d += "H" + (xE - bend) + "C" + (xE - bend / 3) + " " + cur + "," + (xE - bend * 2 / 3) + " " + end + "," + xE + " " + end + "H" + (xE + 8);
+      svg("path", { d: d, "class": "rr-line" + (r.same ? (r.diverged ? " rr-back" : "") : " rr-off"), "stroke-width": Math.max(1, lane * 0.55) }, g);
     });
+    function text(x, y, s, cls, anchor) { var t = svg("text", { x: x, y: y, "class": cls || "rr-axis", "text-anchor": anchor || "start" }, g0); t.textContent = s; return t; }
+    text(x0, 14, n + (n === 1 ? " task" : " tasks"));
+    for (k = 1; k <= lastTurn; k++) text(X[k], 14, "turn " + k, "", "middle");
+    text(xE, 14, "end", "", "middle");
+    if (big && left.length) text(x0, off + 13, "left the recorded path");
+    var ends = [text(xE + 14, top + Math.max(same.length * lane / 2, 4) + 4, same.length + (big ? " same end state" : " same"), "rr-endn")];
+    if (diff.length) ends.push(text(xE + 14, off + Math.max(diff.length * lane / 2, 4) + 4, diff.length + (big ? " ended differently" : " differ"), "rr-endn"));
+    ends.forEach(function (t) { t.style.opacity = still ? 1 : 0; });
+    var stops = [0]; for (k = 1; k <= lastTurn; k++) stops.push(X[k] + 6); stops.push(W);
+    rivers.push({ clip: clip, stops: stops, ends: ends });
+    host.appendChild(g0);
+  }
+  var p1 = panel("Does it take the same path?");
+  var small = el("div", "rr-small"), bigHead = el("div", "rr-bighead"), bigName = el("b"), caption = el("span", "rr-caption"), replay = el("button", "rr-btn", "Replay");
+  var big = el("div", "rr-big"), pathFacts = el("div", "rr-facts");
+  replay.type = "button"; bigHead.appendChild(bigName); bigHead.appendChild(caption); bigHead.appendChild(replay);
+  [small, bigHead, big, pathFacts].forEach(function (n) { p1.appendChild(n); });
+  var frame = 0, timer = 0;
+  function onPath(id, turn) { return runsOf(id).filter(function (r) { return !r.diverged || r.diverged > turn; }).length; }
+  function say(step) {
+    var s = summaryOf(chosen), n = s.ran;
+    caption.textContent = step > lastTurn ? s.same + " of " + n + " ended in the same state" : step ? "turn " + step + ": " + onPath(chosen, step) + " of " + n + " still on the recorded path" : "";
+  }
+  function play() {
+    cancelAnimationFrame(frame); clearTimeout(timer);
+    if (still) { say(lastTurn + 1); return; }
+    rivers.forEach(function (r) { r.clip.setAttribute("width", 0); r.ends.forEach(function (t) { t.style.opacity = 0; }); });
+    say(0);
+    var seg = 0;
+    (function run() {
+      if (seg > lastTurn) return;
+      var t0 = performance.now(), to = seg + 1; say(to);
+      frame = requestAnimationFrame(function tick(now) {
+        var p = Math.min(1, (now - t0) / 800), q = p * p * (3 - 2 * p);
+        rivers.forEach(function (r) { r.clip.setAttribute("width", r.stops[seg] + (r.stops[to] - r.stops[seg]) * q); });
+        if (p < 1) { frame = requestAnimationFrame(tick); return; }
+        if (to > lastTurn) rivers.forEach(function (r) { r.ends.forEach(function (t) { t.style.opacity = 1; }); });
+        seg++; timer = setTimeout(run, 550);
+      });
+    })();
+  }
+  replay.addEventListener("click", play);
+  function fact(n, what, mark, details) {
+    var f = el("div", "rr-fact"), b = el("b", "", String(n)); b.appendChild(el("i", "rr-mark " + mark)); f.appendChild(b); f.appendChild(el("span", "", what));
+    (details || []).forEach(function (d) { if (d) f.appendChild(el("small", "", d)); });
+    return f;
+  }
+  function drawPath() {
+    cancelAnimationFrame(frame); clearTimeout(timer);
+    rivers = []; small.textContent = ""; big.textContent = ""; pathFacts.textContent = "";
+    others.forEach(function (arm) {
+      var card = el("button", "rr-card"); card.type = "button"; card.setAttribute("aria-pressed", String(arm.id === chosen));
+      card.appendChild(el("span", "rr-cardname", arm.label));
+      river(card, arm, 330, 14, 80, false);
+      card.addEventListener("click", function () { chosen = arm.id; draw(); });
+      small.appendChild(card);
+    });
+    var arm = D.arms.filter(function (a) { return a.id === chosen; })[0], s = summaryOf(chosen), runs = runsOf(chosen);
+    bigName.textContent = arm.label;
+    river(big, arm, 900, 26, 150, true);
+    var never = [], also = []; runs.forEach(function (r) { never = never.concat(r.missing || []); also = also.concat(r.extra || []); });
+    pathFacts.appendChild(fact(s.same - s.returned, "stayed on the path, same end state", "rr-m-same"));
+    pathFacts.appendChild(fact(s.returned, "left the path, same end state", "rr-m-back"));
+    var how = [s.missed ? s.missed + " did less" : "", s.added ? s.added + " did more" : "", s.changed ? s.changed + " did it another way" : ""].filter(Boolean).join(", ");
+    pathFacts.appendChild(fact(s.ran - s.same, "ended differently", "rr-m-off", [how, never.length ? "never did: " + countBy(never) : "", also.length ? "also did: " + countBy(also) : ""]));
+    play();
+  }
+
+  // ---- 2. What a task takes: turns, tokens, cost and time, per task.
+  var p2 = panel("What does a task take?"), meters = el("div", "rr-meters"), turnsNote = el("p", "rr-note");
+  p2.appendChild(meters); p2.appendChild(turnsNote);
+  function meter(title, value, show, sub) {
+    var box = el("div", "rr-meter"); box.appendChild(el("h3", "", title));
+    var top = Math.max.apply(null, D.summary.map(function (s) { return value(s) || 0; })) || 1;
+    D.summary.forEach(function (s) {
+      var v = value(s), row = el("div", "rr-mrow" + (s.arm.id === chosen ? " rr-sel" : "") + (s.arm.baseline || s.arm.again ? " rr-ref" : ""));
+      row.appendChild(el("span", "rr-mname", name(s.arm)));
+      var track = el("div", "rr-mtrack"), fill = el("div", "rr-mfill"); fill.style.width = (v == null ? 0 : 100 * v / top) + "%"; track.appendChild(fill); row.appendChild(track);
+      var n = el("span", "rr-mval"); n.appendChild(el("b", "", v == null ? "—" : show(v)));
+      n.appendChild(el("small", "", s.arm.baseline || v == null || value(base) == null ? (sub ? sub(s) : "") : times(v, value(base)) + (sub ? " · " + sub(s) : "")));
+      row.appendChild(n); box.appendChild(row);
+    });
+    meters.appendChild(box);
+  }
+  function drawCost() {
+    meters.textContent = "";
+    meter("Turns", function (s) { return s.turns; }, function (v) { return v.toFixed(1); });
+    meter("Tokens", function (s) { return s.tokens; }, tokens);
+    meter("Cost", function (s) { return s.costUsd; }, usd);
+    meter("Time", function (s) { return s.medianLatencyMs || s.latencyMs; }, seconds, function (s) { return s.p95LatencyMs ? "p95 " + seconds(s.p95LatencyMs) : ""; });
+    var s = summaryOf(chosen);
+    turnsNote.textContent = s.arm.label + " took more turns than the recording on " + s.moreTurns + " of " + s.ran + " tasks, and fewer on " + s.fewerTurns + ". Every figure is for one task: turns, tokens and cost are means, time is the median.";
+  }
+
+  // ---- 3. How it ends: with an answer, and one that says the same.
+  var p3 = panel("Does it finish, and say the same thing?"), ends = el("div", "rr-ends"), endNote = el("p", "rr-note");
+  p3.appendChild(ends); p3.appendChild(endNote);
+  function share(n, of, quiet) {
+    var cell = el("div", "rr-share" + (quiet ? " rr-ref" : "")), track = el("div", "rr-track"), fill = el("div", "rr-fill");
+    fill.style.width = (of ? 100 * n / of : 0) + "%"; track.appendChild(fill); cell.appendChild(track);
+    var c = el("span", "rr-n"); c.appendChild(el("b", "", String(n))); c.appendChild(document.createTextNode("of " + of)); cell.appendChild(c);
+    return cell;
+  }
+  function drawEnds() {
+    ends.textContent = "";
+    var judged = D.summary.some(function (s) { return s.judged > 0; });
+    ["", "ended with an answer", judged ? "answer says the same as the recording's" : ""].forEach(function (h) { ends.appendChild(el("div", "rr-colhead", h)); });
+    D.summary.forEach(function (s) {
+      var quiet = s.arm.baseline || s.arm.again;
+      ends.appendChild(el("div", "rr-ename" + (s.arm.id === chosen ? " rr-sel" : "") + (quiet ? " rr-ref" : ""), name(s.arm)));
+      var e = s.endings || {}, clean = e.answer || 0, cell = share(clean, s.ran, quiet);
+      var rest = Object.keys(e).filter(function (k) { return k !== "answer"; }).map(function (k) { return e[k] + " " + k; }).join(", ");
+      if (rest) cell.appendChild(el("small", "rr-rest", rest));
+      ends.appendChild(cell);
+      ends.appendChild(judged && !s.arm.baseline && s.judged ? share(s.answersSame, s.judged, quiet) : el("div"));
+    });
+    endNote.textContent = judged
+      ? "A judge model read each final answer beside the recording's and said whether they tell the customer the same thing. Wording and length do not count. Read each model against the second run of the recorded model, whose answers differ too."
+      : "The final answers were not compared. To compare them: ezswap judge rerun.json";
   }
 
   // ---- 2. One task.
@@ -90,13 +224,15 @@ function ezswapRerun(app, D) {
     });
     if (!arm.baseline) {
       var end = el("div", "rr-end" + (run.same ? " rr-ok" : ""));
-      if (run.same) end.textContent = "= same end state";
+      if (run.same) end.appendChild(el("b", "", "= same end state"));
       else {
         end.appendChild(el("b", "", "≠ ended differently"));
         (run.missing || []).forEach(function (m) { end.appendChild(el("div", "", "never did: " + m)); });
         (run.extra || []).forEach(function (m) { end.appendChild(el("div", "", "also did: " + m)); });
         if (!(run.missing || []).length && !(run.extra || []).length) end.appendChild(el("div", "", run.finished ? "the recording did not finish" : "did not reach an answer"));
       }
+      if (run.ending && run.ending !== "answer") end.appendChild(el("div", "", "ended: " + run.ending));
+      if (run.answerPDifferent != null) end.appendChild(el("div", "", run.answerPDifferent <= 0.5 ? "answer says the same" : "answer says something else"));
       path.appendChild(end);
     }
     return [who, path];
@@ -130,9 +266,16 @@ function ezswapRerun(app, D) {
   for (var i = 0; i < total; i++) if (differs(i)) { task = i; break; }
 
   var effects = (D.effectTools || []).length ? "the same calls to " + D.effectTools.join(", ") : "the same tool calls, with the same arguments";
-  var foot = el("p", "rr-foot", "A task ended in the same state when the agent made " + effects + ", in any order. Each model ran the whole task itself, so its tools ran too.");
-  var verdict = el("p", "rr-verdict");
-  [passes, verdict, q, head, text, strips, full, foot].forEach(function (n) { root.appendChild(n); });
+  var foot = el("p", "rr-foot", "A task ended in the same state when the agent made " + effects + ", in any order. A task leaves the recorded path at the first turn where the model calls other tools than the recording did at that turn. Each model ran the whole task itself, so its tools ran too.");
+  var p4 = el("section", "rr-panel");
+  [q, head, text, strips, full].forEach(function (n) { p4.appendChild(n); });
+  root.appendChild(p4); root.appendChild(foot);
+  root.insertBefore(verdict, root.firstChild);
   app.appendChild(root);
-  drawPasses(); drawTask();
+  function draw() {
+    var picked = summaryOf(chosen);
+    verdict.textContent = picked && picked.verdict ? picked.arm.label + ": " + picked.verdict : "";
+    drawPath(); drawCost(); drawEnds(); drawTask();
+  }
+  draw();
 }

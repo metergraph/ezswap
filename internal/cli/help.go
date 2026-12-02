@@ -20,7 +20,7 @@ Usage
   ezswap estimate <traces> --models LIST [--map] [options]
   ezswap map <traces> --models LIST [options]
   ezswap run <traces> --models LIST [options]
-  ezswap rerun --models LIST [--effects LIST] -- COMMAND
+  ezswap rerun --models LIST [--effects LIST] [--judge] -- COMMAND
   ezswap report <run.json> [--no-interactive] [--explain]
   ezswap judge <run.json>
   ezswap telemetry [on|off]
@@ -48,7 +48,8 @@ Commands
              floor and every call. Prints the report when not interactive.
              Prints the map for a run that map made.
   judge      Judge the free-text parts of a map run (see --judge), write the
-             verdicts into run.json and print the map.
+             verdicts into run.json and print the map. For a rerun.json,
+             judge each task's final answer against the recording's.
   telemetry  Say whether anonymous usage reporting is on, or turn it on or
              off. It is off until you turn it on.
 
@@ -71,7 +72,8 @@ The map (map, estimate --map)
                            a judge model (typesafe-ai/jev, through the AI
                            Gateway; needs AI_GATEWAY_API_KEY). Each request
                            and its replies are sent to it. About a cent per
-                           200 pairs.
+                           200 pairs. rerun: compare each task's final
+                           answer with the recording's, the same way.
   Names are kept in ezswap-parts.json beside the trace file. Edit a name
   there to rename a part; give two parts one name to merge them.
 

@@ -51,8 +51,8 @@ func (s *session) checkOptions(command string, mapMode bool) error {
 		}
 		return nil
 	}
-	if command != "map" && !(command == "estimate" && mapMode) {
-		if err := refuse([]string{"judge"}, "is for map and estimate --map. To judge a map run already made: ezswap judge <run.json>"); err != nil {
+	if command != "map" && command != "rerun" && !(command == "estimate" && mapMode) {
+		if err := refuse([]string{"judge"}, "is for map, rerun and estimate --map. To judge a run already made: ezswap judge <run.json>"); err != nil {
 			return err
 		}
 	}

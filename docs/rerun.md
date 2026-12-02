@@ -23,7 +23,9 @@ ezswap rerun --models anthropic/claude-haiku-5.5,openai/gpt-5.4-nano \
    each request on the way through, so your agent's code does not change.
 4. Reads `<out>/traces.jsonl` as the recording every pass is compared with.
    `--baseline FILE` names another. With no recording, the first pass is one.
-5. Writes `<out>/rerun.json` and `<out>/rerun.html`, and prints a table.
+5. With `--judge`, asks a judge model whether each final answer says the
+   same as the recording's (see below).
+6. Writes `<out>/rerun.json` and `<out>/rerun.html`, and prints a table.
 
 Your command must send its calls through the recorder, as it does for
 `record`: its base URL is `http://127.0.0.1:8787/v1`. The command also gets
@@ -59,20 +61,68 @@ gpt-5.4-nano                        26 of 48    3.4    2210  $0.0006  2.9s
   reported. Cost comes from the endpoint when it reports one, else from the
   price catalog.
 
-The page shows every pass's own path for one task, turn by turn, and names
-what differs at the end: `never did: escalate (priority urgent, team
-security)`, `also did: issue_refund (amount_usd 120, invoice_id INV-1)`.
+## The three questions
+
+The page and the terminal view are three panels. Each answers one question
+you would ask before changing a model.
+
+**1. Does it take the same path?** Every task is a line. It starts on the
+recording's path and leaves it at the first turn where the model called
+other tools than the recording did at that turn. At the end it joins the
+tasks that ended in the same state, or the ones that did not. A task can
+leave the path and still end in the same state, so the panel counts three
+groups: stayed on the path, left it and ended the same, ended differently.
+The last group is split into tasks that did less than the recording, did
+more, or did the same work another way (another team, another amount), and
+names the calls: `never did: escalate 17`, `also did: issue_refund 2`.
+
+On the page the lines are drawn a turn at a time, for every model at once
+and for the chosen model at full size. **Replay** draws them again.
+
+**2. What does a task take?** Turns, tokens, cost and time for one task,
+each against the recording. Turns, tokens and cost are means. Time is the
+median, with the 95th percentile beside it. Below: on how many tasks the
+model took more turns than the recording, and fewer.
+
+**3. Does it finish, and say the same thing?** How many tasks ended with an
+answer, and how the others ended: on a tool call with no answer, cut off at
+the output limit, or refused. With a judge, how many final answers tell the
+user the same thing as the recording's.
+
+Below the panels, one task: every pass's own path, turn by turn, and what
+differs at the end.
+
+## Comparing the final answers
+
+`--judge` asks a judge model about each task's final answer beside the
+recording's: do they give the same facts, commitments and next steps?
+Wording, tone and length do not count. An answer that matches word for word
+is not sent.
+
+```sh
+ezswap rerun --models openai/gpt-5.4-nano --judge -- python agent.py
+ezswap judge ezswap-out/rerun.json    # a rerun already made
+```
+
+It needs `AI_GATEWAY_API_KEY`, as `map --judge` does, and sends the task's
+first message and both answers to the AI Gateway. Answers already judged
+are not asked about again.
+
+Read the result against the "again" row. The recorded model, run a second
+time, words its answer differently and often promises a different next
+step, so its own answers do not all count as the same.
 
 ## Reading it in the terminal
 
 On a terminal, `rerun` ends in an interactive view, and
 `ezswap report <out>/rerun.json` opens it again.
 
-- **The passes.** One row per pass: tasks that ended in the same state, and
-  turns, tokens, cost and time per task. Up and down choose a pass, and the
-  lines below say what it did against the recording: how many tasks ended
-  differently, how many took more or fewer turns, and which effect calls it
-  never made or also made.
+- **The panels.** `1`, `2` and `3` (or Tab) choose the path, what a task
+  takes, and how it finishes. Each has one row per pass. The path panel
+  shows how many tasks are still on the recorded path after each turn, then
+  how many ended in the same state, and draws a turn at a time; `r` draws
+  it again. Up and down choose a pass, and the lines below say what it did
+  against the recording.
 - **A task.** Enter opens the chosen pass's tasks, starting on one that
   ended differently. Every pass's own path is one line
   (`lookup_account → page_security → answer`) with how it ended, and the
@@ -85,8 +135,8 @@ page.
 ## The settings file and the guided workflow
 
 `rerun` reads `ezswap.yaml` for `models`, `effects`, `upstream`, `port`,
-`out`, `baseline`, `no-noise-floor` and `command`, the line that runs your
-agent:
+`out`, `baseline`, `no-noise-floor`, `judge` and `command`, the line that
+runs your agent:
 
 ```yaml
 models: [anthropic/claude-haiku-5.5, openai/gpt-5.4-nano]
@@ -111,8 +161,12 @@ would suggest for reducing cost.
 
 - **It says the end state differs, not that it is worse.** A model that
   never escalated may have been right.
-- **The final answer's wording is not compared.** Two runs that made the
-  same calls and said different things count as the same.
+- **The final answer does not count towards the end state.** Two runs that
+  made the same calls and said different things end in the same state.
+  `--judge` compares the answers separately, and says whether they match
+  the recording's, not whether either is good.
+- **Leaving the path is not a fault.** It means other tools at a turn. The
+  end state says whether that mattered.
 - **One pass per model.** A second pass of the same model differs too: read
   each model against the "again" row.
 - **Gemini** names the model in the request path, so the recorder cannot

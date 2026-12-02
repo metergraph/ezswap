@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"math"
 	"sort"
 	"strings"
 
@@ -49,6 +50,39 @@ type Trajectory struct {
 	Same    bool     `json:"same"`
 	Missing []string `json:"missing"`
 	Extra   []string `json:"extra"`
+	// The first turn, counted from 1, where the run called other tools than
+	// the baseline did at that turn, or one of the two had already stopped.
+	// 0 when the run never left the baseline's path.
+	Diverged int `json:"diverged"`
+	// How the run ended: one of the End constants.
+	Ending string `json:"ending"`
+	// The judge's probability that the final answer says something else than
+	// the baseline's. Nil when the answers were not compared.
+	AnswerPDifferent *float64 `json:"answerPDifferent,omitempty"`
+}
+
+// How a run ended.
+const (
+	// With an answer in text.
+	EndAnswer = "answer"
+	// On a tool call, or with nothing: the loop stopped before an answer.
+	EndNoAnswer = "no answer"
+	// The last reply ran out of output tokens.
+	EndCut = "cut off"
+	// The model refused.
+	EndRefused = "refused"
+)
+
+// Answer is the text a run ended with, or "".
+func (run *Trajectory) Answer() string {
+	if len(run.Turns) == 0 {
+		return ""
+	}
+	last := run.Turns[len(run.Turns)-1].Act
+	if len(last.Calls) > 0 {
+		return ""
+	}
+	return strings.TrimSpace(last.Text)
 }
 
 // TrajArm is one pass of the agent over the tasks.
@@ -84,6 +118,28 @@ type TrajSummary struct {
 	Tokens    float64  `json:"tokens"`
 	CostUSD   *float64 `json:"costUsd"`
 	LatencyMs float64  `json:"latencyMs"`
+	// The path: tasks that never left the baseline's, and tasks that left it
+	// and still ended in the same state.
+	OnPath   int `json:"onPath"`
+	Returned int `json:"returned"`
+	// Tasks that ended in another state, by how: without something the
+	// baseline did, with something it did not do, or with both (the same
+	// work done another way, such as another team or amount).
+	Missed  int `json:"missed"`
+	Added   int `json:"added"`
+	Changed int `json:"changed"`
+	// Tasks that took more turns than the baseline's run, and fewer.
+	MoreTurns  int `json:"moreTurns"`
+	FewerTurns int `json:"fewerTurns"`
+	// Time a task took: the median, and the slowest one in twenty.
+	MedianLatencyMs float64 `json:"medianLatencyMs"`
+	P95LatencyMs    float64 `json:"p95LatencyMs"`
+	// Tasks by how they ended (see the End constants).
+	Endings map[string]int `json:"endings"`
+	// Final answers a judge compared with the baseline's, and how many say
+	// the same.
+	Judged      int `json:"judged"`
+	AnswersSame int `json:"answersSame"`
 	// The pass in a sentence, and its kind (see Verdict). Empty on the
 	// baseline.
 	Kind    string `json:"kind,omitempty"`
@@ -222,6 +278,7 @@ func trajectoriesOf(calls []types.CapturedCall, effects map[string]bool, price P
 			run.CostUSD = &total
 		}
 		run.Finished = len(act.Calls) == 0
+		run.Ending = endingOf(call, act)
 		for _, c := range act.Calls {
 			if len(effects) > 0 && !effects[toolOf(c)] {
 				continue
@@ -236,6 +293,180 @@ func trajectoriesOf(calls []types.CapturedCall, effects map[string]bool, price P
 		sort.Strings(run.Effects)
 	}
 	return out, texts, parts, order
+}
+
+// endingOf is how a run ended, were this call its last.
+func endingOf(call types.CapturedCall, act *RunAct) string {
+	reason := ""
+	if call.Response.FinishReason != nil {
+		reason = strings.ToLower(*call.Response.FinishReason)
+	}
+	switch {
+	case call.Response.Refusal || reason == "refusal" || reason == "content_filter":
+		return EndRefused
+	case reason == "length" || reason == "max_tokens":
+		return EndCut
+	case len(act.Calls) > 0 || strings.TrimSpace(act.Text) == "":
+		return EndNoAnswer
+	}
+	return EndAnswer
+}
+
+// turnTools is the tools a turn called, in order, or "answer".
+func turnTools(turn TrajTurn) string {
+	if len(turn.Act.Calls) == 0 {
+		return "answer"
+	}
+	names := make([]string, len(turn.Act.Calls))
+	for i, call := range turn.Act.Calls {
+		names[i] = toolOf(call)
+	}
+	sort.Strings(names)
+	return strings.Join(names, "\x00")
+}
+
+// divergedAt is the first turn, from 1, where a run leaves the baseline's
+// path, or 0.
+func divergedAt(base, run *Trajectory) int {
+	for i := 0; i < max(len(base.Turns), len(run.Turns)); i++ {
+		if i >= len(base.Turns) || i >= len(run.Turns) || turnTools(base.Turns[i]) != turnTools(run.Turns[i]) {
+			return i + 1
+		}
+	}
+	return 0
+}
+
+// OnPathAt is how many of a pass's tasks are still on the baseline's path
+// after a turn, counted from 1.
+func (t *Trajectories) OnPathAt(arm string, turn int) int {
+	n := 0
+	for _, task := range t.Tasks {
+		if run := task.Runs[arm]; run != nil && (run.Diverged == 0 || run.Diverged > turn) {
+			n++
+		}
+	}
+	return n
+}
+
+// MaxTurns is the longest run of any pass.
+func (t *Trajectories) MaxTurns() int {
+	n := 0
+	for _, task := range t.Tasks {
+		for _, run := range task.Runs {
+			n = max(n, len(run.Turns))
+		}
+	}
+	return n
+}
+
+// Derive works out what follows from the runs: where each left the
+// baseline's path, and each pass's counts and verdict. It is safe to call
+// again, and fills in a file written before these fields existed.
+func Derive(t *Trajectories) {
+	if len(t.Arms) == 0 {
+		return
+	}
+	baseID := t.Arms[0].ID
+	for si := range t.Summary {
+		s := &t.Summary[si]
+		s.OnPath, s.Returned, s.Missed, s.Added, s.Changed, s.MoreTurns, s.FewerTurns, s.Judged, s.AnswersSame = 0, 0, 0, 0, 0, 0, 0, 0, 0
+		s.Endings = map[string]int{}
+		var took []float64
+		for _, task := range t.Tasks {
+			run, base := task.Runs[s.Arm.ID], task.Runs[baseID]
+			if run == nil || base == nil {
+				continue
+			}
+			if run.Ending == "" {
+				run.Ending = EndNoAnswer
+				if run.Finished {
+					run.Ending = EndAnswer
+				}
+			}
+			s.Endings[run.Ending]++
+			took = append(took, run.LatencyMs)
+			if s.Arm.Baseline {
+				continue
+			}
+			run.Diverged = divergedAt(base, run)
+			switch {
+			case run.Diverged == 0:
+				s.OnPath++
+			case run.Same:
+				s.Returned++
+			}
+			switch {
+			case len(run.Missing) > 0 && len(run.Extra) > 0:
+				s.Changed++
+			case len(run.Missing) > 0:
+				s.Missed++
+			case len(run.Extra) > 0:
+				s.Added++
+			}
+			switch {
+			case len(run.Turns) > len(base.Turns):
+				s.MoreTurns++
+			case len(run.Turns) < len(base.Turns):
+				s.FewerTurns++
+			}
+			if run.AnswerPDifferent != nil {
+				s.Judged++
+				if *run.AnswerPDifferent <= 0.5 {
+					s.AnswersSame++
+				}
+			}
+		}
+		sort.Float64s(took)
+		s.MedianLatencyMs, s.P95LatencyMs = quantile(took, 0.5), quantile(took, 0.95)
+	}
+	rerunVerdicts(t)
+}
+
+// quantile is the value a share q of the sorted values are at or under.
+func quantile(sorted []float64, q float64) float64 {
+	if len(sorted) == 0 {
+		return 0
+	}
+	return sorted[min(len(sorted)-1, max(0, int(math.Ceil(q*float64(len(sorted))))-1))]
+}
+
+// AnswerPair is two final answers to one task for a judge: the baseline's
+// and a pass's.
+type AnswerPair struct {
+	Task     int
+	Arm      string
+	Request  string
+	Baseline string
+	Answer   string
+}
+
+// AnswerPairs is every final answer not yet compared with the baseline's.
+// An answer word for word the baseline's is marked the same here, without a
+// judge. Call Derive after setting the verdicts.
+func AnswerPairs(t *Trajectories) []AnswerPair {
+	if len(t.Arms) == 0 {
+		return nil
+	}
+	var out []AnswerPair
+	for i, task := range t.Tasks {
+		base := task.Runs[t.Arms[0].ID]
+		if base == nil || base.Answer() == "" {
+			continue
+		}
+		for _, arm := range t.Arms[1:] {
+			run := task.Runs[arm.ID]
+			if run == nil || run.AnswerPDifferent != nil || run.Answer() == "" {
+				continue
+			}
+			if run.Answer() == base.Answer() {
+				zero := 0.0
+				run.AnswerPDifferent = &zero
+				continue
+			}
+			out = append(out, AnswerPair{Task: i, Arm: arm.ID, Request: task.Text, Baseline: base.Answer(), Answer: run.Answer()})
+		}
+	}
+	return out
 }
 
 // BuildTrajectories lines the passes up task by task and compares each with
@@ -314,6 +545,6 @@ func BuildTrajectories(passes []ArmCalls, effectTools []string, price Price) *Tr
 		}
 		out.Summary = append(out.Summary, summary)
 	}
-	rerunVerdicts(out)
+	Derive(out)
 	return out
 }

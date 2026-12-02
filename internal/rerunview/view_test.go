@@ -28,7 +28,7 @@ func data() *Data {
 	}
 	answer := report.RunAct{Calls: []report.RunCall{}, Text: "Done."}
 	arms := []report.TrajArm{{ID: "recorded", Label: "big", Baseline: true}, {ID: "again", Label: "big again", Again: true}, {ID: "t1", Label: "small"}}
-	return &Data{HTMLPath: "rerun.html", Rerun: &report.Trajectories{
+	d := &Data{HTMLPath: "rerun.html", Rerun: &report.Trajectories{
 		Agent: "agent", EffectTools: []string{"page"}, Arms: arms,
 		Tasks: []report.TrajTask{
 			{ID: "a", Text: "Where is order A-1?", Runs: map[string]*report.Trajectory{
@@ -43,6 +43,12 @@ func data() *Data {
 			{Arm: arms[2], Ran: 2, Same: 1, Turns: 2.5, Tokens: 900, CostUSD: f(0.0002), LatencyMs: 800},
 		},
 	}}
+	// The judge read the other model's two answers: one says the same.
+	same, other := 0.1, 0.9
+	d.Rerun.Tasks[0].Runs["t1"].AnswerPDifferent = &same
+	d.Rerun.Tasks[1].Runs["t1"].AnswerPDifferent = &other
+	report.Derive(d.Rerun)
+	return d
 }
 
 func frame(s State) string {
@@ -63,13 +69,46 @@ func TestPassesThenOneTasksPaths(t *testing.T) {
 	}
 	text := frame(s)
 	for _, want := range []string{
-		"agent, run again on each model", "end state: page", "TASKS ENDING IN THE SAME STATE",
-		"big (recorded)", "big again", "2 of 2", "small", "1 of 2", "2.5", "$0.0002",
-		"small against the recording", "ended differently", "1 of 2 tasks", "took more turns", "never did", "page 1",
+		"agent, run again on each model", "end state: page", "1 Path    2 Cost    3 Finish",
+		"Does it take the same path?", "TURN 1", "TURN 2", "SAME END STATE", "the recorded path",
+		"big (recorded)", "big again", "2 of 2", "small", "1 of 2",
+		"small against the recording", "stayed on the path, same end  1 of 2 tasks", "ended differently             1 of 2 tasks",
+		"1 did less", "never did", "page 1",
 	} {
 		if !strings.Contains(text, want) {
-			t.Errorf("passes lack %q:\n%s", want, text)
+			t.Errorf("the path panel lacks %q:\n%s", want, text)
 		}
+	}
+	// The other model leaves the path of task b at its first turn.
+	if got := s.Data.Rerun.OnPathAt("t1", 1); got != 1 {
+		t.Errorf("tasks on the path after turn 1: %d", got)
+	}
+	// The panel is drawn a turn at a time: nothing, then each turn, then the end.
+	hidden := s
+	hidden.Shown = 0
+	if text := frame(hidden); strings.Contains(text, "1 of 2") || strings.Contains(text, "against the recording") {
+		t.Errorf("an unrevealed path panel shows its end:\n%s", text)
+	}
+	if !hidden.Revealing() || press(hidden, "tick", "tick", "tick").Revealing() {
+		t.Error("three ticks reveal two turns and the end")
+	}
+	if press(s, "r").Shown != 0 {
+		t.Error("r does not start the reveal again")
+	}
+	text = frame(press(s, "2"))
+	for _, want := range []string{"What does a task take?", "TURNS", "P95", "2.5", "$0.0002", "cost", "−90%", "took more turns               1 of 2 tasks"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the cost panel lacks %q:\n%s", want, text)
+		}
+	}
+	text = frame(press(s, "tab", "tab"))
+	for _, want := range []string{"Does it finish, and say the same thing?", "ENDED WITH AN ANSWER", "ANSWER SAYS THE SAME", "answer says something else    1 of 2 judged"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the finish panel lacks %q:\n%s", want, text)
+		}
+	}
+	if press(s, "3", "tab").Panel != PanelPath {
+		t.Error("tab does not wrap to the first panel")
 	}
 	// Enter opens the first task the chosen pass ended differently.
 	s = press(s, "enter")
