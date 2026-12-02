@@ -74,7 +74,7 @@ func scrolled(lines []string, at, height int) []string {
 
 func tabBar(s State, c ctx) string {
 	p := c.p
-	logo := p.Brand(c.g("▁▃▅▇", "::")) + " " + p.Bold("ezswap")
+	logo := p.Brand(c.g(term.Logo, term.LogoASCII)) + " " + p.Bold("ezswap")
 	names := [3][]string{}
 	for i, t := range Tabs {
 		n := strconv.Itoa(i + 1)

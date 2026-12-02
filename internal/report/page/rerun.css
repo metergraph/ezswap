@@ -1,0 +1,100 @@
+
+/* A rerun (rerun.js): every model's own run of every task. Green is "ended
+   in the same state as the recording". */
+:root { --rr-same: #2e8a74; --rr-off: #c8552d; --rr-close: #a87a12; --rr-ink: #1b1c1e; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --rr-same: #60ac98; --rr-off: #e0825c; --rr-close: #d9b25f; --rr-ink: #e9e9e6; } }
+:root[data-theme="dark"] { --rr-same: #60ac98; --rr-off: #e0825c; --rr-close: #d9b25f; --rr-ink: #e9e9e6; }
+.rr { margin: 26px 0 0; }
+.rr-verdict { margin: 22px 0 0; font-size: 15px; max-width: 80ch; }
+.rr-sign { display: inline-block; width: 1.3em; font-weight: 700; } .rr-sign:empty { display: none; }
+.rr-k-switch { color: var(--rr-same); } .rr-k-close { color: var(--rr-close); } .rr-k-differs { color: var(--rr-off); } .rr-k-ref { color: var(--faint); }
+.rr-q { margin: 0 0 6px; font-size: 19px; letter-spacing: -0.01em; }
+.rr-colhead { color: var(--faint); font-size: 12px; padding: 0 0 4px; }
+.rr-panel { margin: 56px 0 0; }
+.rr-panel .rr-q { margin: 0 0 18px; }
+.rr-note { color: var(--muted); font-size: 13px; margin: 16px 0 0; max-width: 80ch; }
+.rr-track { height: 14px; background: color-mix(in srgb, var(--rr-ink) 14%, transparent); border-radius: 3px; flex: 1; }
+.rr-fill { height: 100%; background: var(--rr-same); border-radius: 3px; }
+.rr-ref .rr-fill { background: var(--muted); }
+.rr-n { font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+.rr-n b { color: var(--text); font-weight: 650; font-size: 20px; letter-spacing: -0.02em; margin-right: 3px; }
+.rr-ref .rr-n b { color: var(--muted); font-size: 17px; }
+
+/* 1. The path: a line per task. Green ends where the recording did; a
+   faded line left the path and came back; the other color did not. */
+.rr-line { fill: none; stroke: var(--rr-same); }
+.rr-line.rr-back { opacity: 0.5; }
+.rr-line.rr-off { stroke: var(--rr-off); }
+.rr-axis, .rr-endn { font-size: 12px; fill: var(--faint); font-variant-numeric: tabular-nums; }
+.rr-endn { fill: var(--text); font-weight: 600; transition: opacity 0.4s; }
+.rr-small { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; }
+.rr-card { display: flex; flex-direction: column; justify-content: flex-start; font: inherit; color: inherit; text-align: left; background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px 6px; cursor: pointer; }
+.rr-card:hover { background: var(--surface-2); }
+.rr-card[aria-pressed="true"] { border-color: var(--text); }
+.rr-cardname { display: block; font-weight: 600; font-size: 13.5px; margin: 0 0 2px; }
+.rr-bighead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin: 30px 0 6px; }
+.rr-bighead b { font-size: 16px; }
+.rr-caption { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; flex: 1; min-height: 1.4em; }
+.rr-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px 26px; margin: 18px 0 0; }
+.rr-fact b { display: flex; align-items: center; gap: 10px; font-size: 26px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.rr-fact span { display: block; font-size: 13.5px; }
+.rr-fact small { display: block; color: var(--muted); font-family: var(--mono); font-size: 12px; margin-top: 3px; overflow-wrap: anywhere; }
+
+/* Performance: where each model lands, then one table of what a task takes. */
+.rr-land { margin: 0 0 26px; }
+.rr-grid { stroke: var(--line); stroke-width: 1; }
+.rr-target { fill: color-mix(in srgb, var(--rr-same) 9%, transparent); stroke: var(--rr-same); stroke-width: 1; stroke-dasharray: 4 4; }
+.rr-targetname { font-size: 12px; fill: var(--rr-same); }
+.rr-dot { fill: color-mix(in srgb, var(--rr-ink) 55%, transparent); } .rr-dot.rr-ref { fill: var(--faint); }
+.rr-dot.rr-k-switch { fill: var(--rr-same); } .rr-dot.rr-k-close { fill: var(--rr-close); } .rr-dot.rr-k-differs { fill: var(--rr-off); }
+.rr-dot.rr-sel { stroke: var(--rr-ink); stroke-width: 2; }
+.rr-dotname { font-size: 13px; fill: var(--text); } .rr-dotname.rr-ref { fill: var(--muted); } .rr-dotname.rr-sel { font-weight: 650; }
+.rr-perf { display: grid; grid-template-columns: max-content repeat(4, minmax(90px, 1fr)) max-content; gap: 0 28px; align-items: center; }
+.rr-pname { padding: 10px 0; font-size: 14px; white-space: nowrap; } .rr-pname.rr-sel { font-weight: 600; } .rr-pname.rr-ref { color: var(--muted); }
+.rr-pcell { padding: 10px 0; font-variant-numeric: tabular-nums; }
+.rr-pval { display: flex; align-items: baseline; gap: 8px; margin: 0 0 5px; }
+.rr-pval b { font-weight: 600; font-size: 15px; } .rr-pval small { color: var(--faint); font-size: 12px; }
+.rr-pcell.rr-ref .rr-pval b { color: var(--muted); font-weight: 500; }
+.rr-ptrack { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--rr-ink) 10%, transparent); }
+.rr-pfill { height: 100%; min-width: 2px; border-radius: 2px; background: color-mix(in srgb, var(--rr-ink) 38%, transparent); }
+.rr-pcell.rr-sel .rr-pfill { background: var(--rr-ink); }
+.rr-pcell.rr-plain { color: var(--muted); font-size: 14px; text-align: right; }
+
+/* End state. */
+.rr-ends { display: grid; gap: 0 30px; align-items: center; }
+.rr-ename { padding: 12px 0; font-size: 14px; } .rr-ename.rr-sel { font-weight: 600; } .rr-ename.rr-ref { color: var(--muted); }
+.rr-share { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 12px 0; }
+.rr-rest { flex-basis: 100%; color: var(--muted); font-size: 12px; }
+
+.rr-taskhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px; margin: 0 0 10px; }
+.rr-taskhead b { font-weight: 600; }
+.rr-taskhead .rr-id { color: var(--faint); font-family: var(--mono); font-size: 13px; }
+.rr-nav { margin-left: auto; display: flex; gap: 6px; }
+.rr-btn { font: inherit; font-size: 13px; padding: 4px 11px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer; }
+.rr-btn:hover { background: var(--surface-2); }
+.rr-text { font-size: 16px; margin: 0 0 22px; max-width: 80ch; }
+
+/* One strip per pass: its turns, left to right, then how it ended. */
+.rr-strips { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0 22px; }
+.rr-who { padding: 14px 0; border-top: 1px solid var(--line); }
+.rr-who b { display: block; font-weight: 600; }
+.rr-who small { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rr-who.rr-sel b { text-decoration: underline; text-underline-offset: 4px; }
+.rr-path { padding: 14px 0; border-top: 1px solid var(--line); display: flex; align-items: stretch; gap: 0; overflow-x: auto; }
+.rr-turn { border: 1px solid var(--line); border-radius: 7px; padding: 6px 10px; font-size: 12.5px; min-width: 0; max-width: 250px; flex: none; background: var(--surface); }
+.rr-turn .rr-tool { font-family: var(--mono); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rr-turn .rr-arg { font-family: var(--mono); color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rr-turn.rr-answer { border-style: dashed; color: var(--muted); }
+.rr-turn .rr-extra { box-shadow: inset 3px 0 0 var(--rr-ink); padding-left: 8px; margin-left: -10px; }
+.rr-link { width: 18px; flex: none; align-self: center; border-top: 2px solid var(--line); }
+.rr-end { align-self: center; margin-left: 16px; font-size: 13px; flex: 1 1 180px; min-width: 150px; max-width: 360px; overflow-wrap: anywhere; }
+.rr-end.rr-ok b { color: var(--rr-same); }
+.rr-end b { font-weight: 650; } .rr-end div { color: var(--muted); font-family: var(--mono); font-size: 12px; }
+.rr-none { color: var(--faint); align-self: center; font-size: 13px; }
+.rr-full { margin-top: 22px; } .rr-note + .rr-full { margin-top: 10px; }
+.rr-full summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.rr-full pre { white-space: pre-wrap; font: 12.5px/1.5 var(--mono); color: var(--muted); margin: 10px 0 0; }
+.rr-foot { color: var(--faint); font-size: 12.5px; margin: 40px 0 0; max-width: 80ch; }
+@media (max-width: 700px) { .rr-ends, .rr-perf { overflow-x: auto; } .rr-perf { gap: 0 16px; } }
+.rr-mark { width: 22px; height: 4px; border-radius: 2px; background: var(--rr-same); }
+.rr-mark.rr-m-back { opacity: 0.5; } .rr-mark.rr-m-off { background: var(--rr-off); }

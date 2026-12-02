@@ -93,6 +93,7 @@ func TreatmentCall(item types.Case, treatment types.Treatment) types.ReplayCall 
 		ReasoningEffort: firstNonNil(treatment.Settings.ReasoningEffort, item.Params.ReasoningEffort),
 		ResponseFormat:  item.ResponseFormat,
 		ForcedTool:      item.ForcedTool,
+		Step:            item.Step,
 	}
 }
 
@@ -109,6 +110,7 @@ func FloorCall(item types.Case, model string) types.ReplayCall {
 		ReasoningEffort: item.Params.ReasoningEffort,
 		ResponseFormat:  item.ResponseFormat,
 		ForcedTool:      item.ForcedTool,
+		Step:            item.Step,
 	}
 }
 
@@ -307,8 +309,10 @@ func ReservationInputTokens(call types.ReplayCall, productionInputTokens *float6
 	if call.System != nil {
 		bytes += len(*call.System)
 	}
-	for _, message := range call.Messages {
-		bytes += len(message.Content)
+	if call.Step == nil {
+		for _, message := range call.Messages {
+			bytes += len(message.Content)
+		}
 	}
 	if providers.HasJSON(call.ResponseFormat) {
 		bytes += len(PythonJSON(call.ResponseFormat))
@@ -317,7 +321,14 @@ func ReservationInputTokens(call types.ReplayCall, productionInputTokens *float6
 		forced := providers.ForcedToolRequest(*call.ForcedTool)
 		bytes += len(PythonJSON(map[string]any{"tool": forced.Tool, "tool_choice": forced.ToolChoice}))
 	}
-	bound := float64(bytes + ReservationTokensPerMessage*(len(call.Messages)+1) + ReservationBaseTokens)
+	messages := len(call.Messages)
+	if call.Step != nil {
+		// The step's conversation and tools go as they are written here. A
+		// token is at least one byte, so the bytes bound the tokens.
+		bytes += len(call.Step.Messages) + len(call.Step.Tools) + len(call.Step.ToolChoice)
+		messages = providers.StepMessageCount(call.Step)
+	}
+	bound := float64(bytes + ReservationTokensPerMessage*(messages+1) + ReservationBaseTokens)
 	production := 0.0
 	if productionInputTokens != nil {
 		production = *productionInputTokens

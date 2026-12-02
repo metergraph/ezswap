@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/metergraph/ezswap/internal/flow"
 	"github.com/metergraph/ezswap/internal/mapview"
 	"io"
 	"io/fs"
@@ -251,6 +252,17 @@ type session struct {
 	configPath string
 	// The guided workflow's step, shown in a screen's title, or "".
 	step string
+	// Where the guided workflow's recorder forwarded calls, for a rerun
+	// that follows it.
+	recordedUpstream string
+	// Rerun settings taken from a settings file, by name, with the file as
+	// shown. A command to run and the host that receives the API key are
+	// never taken from a file without being shown and confirmed by hand.
+	fromSettings map[string]string
+	// Options whose value came from the settings file, not a flag. They
+	// are read from the file again when asked for later, so an edit made
+	// while a view is open is seen.
+	fileSet map[string]bool
 	// What the command did, for the event sent if telemetry is on.
 	event telemetry.Event
 }
@@ -264,6 +276,17 @@ func (s *session) configured(name string) bool {
 func (s *session) say(text string) {
 	if s.asJSON {
 		return
+	}
+	if s.step != "" {
+		// The guided workflow's screens keep a left margin; so does what it
+		// prints between them.
+		lines := strings.Split(text, "\n")
+		for i, line := range lines {
+			if line != "" {
+				lines[i] = flow.Margin + line
+			}
+		}
+		text = strings.Join(lines, "\n")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -388,6 +411,8 @@ func Main(args []string, o IO) int {
 				return outcome{}, usagef("record takes no file.")
 			}
 			return s.record()
+		case "rerun":
+			return s.rerun(rest)
 		case "report":
 			file, err := needFile("run.json")
 			if err != nil {

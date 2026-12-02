@@ -164,12 +164,12 @@ func (m Recording) Frame() string {
 	}
 	width = max(40, width)
 	var lines []string
-	title := p.Brand(m.g("▁▃▅▇", "::")) + " " + p.Bold("ezswap record")
+	title := p.Brand(m.g(term.Logo, term.LogoASCII)) + " " + p.Bold("ezswap record")
 	if m.step != "" {
 		title += "  " + p.Muted(m.step)
 	}
 	if m.stopping {
-		title += "  " + p.Muted("stopping: the calls in flight finish first")
+		title += "  " + p.Muted("stopping, finishing calls in flight")
 	} else {
 		title += "  " + p.Muted(m.spinner.View()+" recording "+formatElapsed(m.elapsed))
 	}
@@ -182,10 +182,10 @@ func (m Recording) Frame() string {
 		lines = append(lines, p.Muted("Starting..."))
 	} else {
 		lines = append(lines,
-			"Point your app's model base URL at",
+			"Set your app's base URL to",
 			"  "+p.Bold("http://"+m.address+"/v1")+p.Muted("   OpenAI SDKs"),
-			"  "+p.Bold("http://"+m.address)+p.Muted("      Anthropic and Google SDKs"),
-			p.Muted("and name each call site with the header X-Ezswap-Part."),
+			"  "+p.Bold("http://"+m.address)+p.Muted("      Anthropic, Google SDKs"),
+			p.Muted("Name a call site with the X-Ezswap-Part header."),
 		)
 	}
 	lines = append(lines, "")
@@ -232,12 +232,12 @@ func (m Recording) Frame() string {
 			lines = append(lines, p.Muted(r.at.Format("15:04:05"))+"  "+outcome+" "+term.PadEnd(term.Truncate(term.CleanLine(part), nameWidth(m), m.g("…", "~")), nameWidth(m))+"  "+p.Muted(term.CleanLine(r.event.Path)))
 		}
 	}
-	lines = append(lines, "", p.Muted("q or Ctrl-C stops recording. The summary follows."))
+	lines = append(lines, "", p.Muted("q stops"))
 	for i, l := range lines {
 		if m.ASCII {
 			l = term.ToAscii(l)
 		}
-		lines[i] = term.Fit(l, width, term.AlignLeft, m.g("…", "~"))
+		lines[i] = "  " + term.Fit(l, max(20, width-4), term.AlignLeft, m.g("…", "~"))
 	}
 	return strings.Join(lines, "\n")
 }
@@ -306,3 +306,6 @@ func RunRecording(o RunOptions, view RecordingOptions, execute func(onReady func
 	_, _ = p.Run()
 	return <-done
 }
+
+// Elapsed is a duration as the views show it: "42s" or "3m31s".
+func Elapsed(d time.Duration) string { return formatElapsed(d) }

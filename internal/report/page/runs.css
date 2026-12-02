@@ -1,0 +1,66 @@
+
+/* An agent's runs (runs.js): which model keeps the agent's decisions, where
+   one leaves the recorded path, and one run to look at. One colour, ezswap's
+   green, means "matched the recording". What did not match is the text
+   colour, stronger for more turns. */
+:root { --rv-path: #2e8a74; --rv-off: #1b1c1e; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --rv-path: #60ac98; --rv-off: #e9e9e6; } }
+:root[data-theme="dark"] { --rv-path: #60ac98; --rv-off: #e9e9e6; }
+.rv { margin: 26px 0 0; }
+.rv-verdict { margin: 22px 0 0; font-size: 15px; max-width: 80ch; }
+.rv-q { margin: 52px 0 18px; font-size: 19px; letter-spacing: -0.01em; }
+.rv-foot { color: var(--faint); font-size: 12.5px; margin: 14px 0 0; display: flex; }
+.rv-toggle { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; margin-left: auto; }
+.rv-colhead { color: var(--faint); font-size: 12px; padding: 0 0 4px; }
+.rv-colhead.rv-r { text-align: right; }
+.rv-track { height: 14px; background: color-mix(in srgb, var(--rv-off) 14%, transparent); border-radius: 3px; flex: 1; min-width: 40px; }
+.rv-fill { height: 100%; background: var(--rv-path); border-radius: 3px; }
+.rv-track.rv-quiet .rv-fill { background: var(--muted); }
+.rv-n { font-variant-numeric: tabular-nums; color: var(--muted); white-space: nowrap; }
+.rv-n b { color: var(--text); font-weight: 650; }
+
+/* 1. One row per model, and the recording's model run again. */
+.rv-models { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr) max-content; column-gap: 26px; align-items: center; }
+.rv-model { display: contents; cursor: pointer; }
+.rv-model > * { padding: 13px 0; border-top: 1px solid var(--line); display: flex; align-items: center; min-height: 54px; }
+.rv-model .rv-name { font-weight: 600; padding-left: 12px; border-left: 3px solid transparent; }
+.rv-model[aria-pressed="true"] .rv-name { border-left-color: var(--text); }
+.rv-model:not(.rv-again):hover .rv-name { text-decoration: underline; text-underline-offset: 3px; }
+.rv-model .rv-cost { font-variant-numeric: tabular-nums; flex-direction: column; align-items: flex-end; justify-content: center; line-height: 1.25; }
+.rv-model .rv-cost b { font-size: 17px; font-weight: 650; }
+.rv-model .rv-cost small { color: var(--faint); font-size: 12px; }
+.rv-model .rv-n { font-size: 15px; } .rv-model .rv-n b { font-size: 26px; letter-spacing: -0.02em; margin-right: 2px; }
+.rv-again { cursor: default; } .rv-again .rv-name { font-weight: 400; color: var(--muted); }
+.rv-again .rv-n b { color: var(--muted); font-size: 20px; }
+
+/* 2. The chosen model, by what the recording did. */
+.rv-acts { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content max-content; gap: 10px 22px; align-items: center; font-size: 13.5px; max-width: 860px; }
+.rv-act { font-family: var(--mono); font-size: 13px; }
+.rv-act.rv-all { font-family: var(--sans); font-weight: 600; }
+.rv-againn { color: var(--faint); }
+
+/* 3. One run. */
+.rv-runhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px; margin: 0 0 6px; }
+.rv-runhead .rv-id { color: var(--faint); font-family: var(--mono); font-size: 13px; }
+.rv-nav { margin-left: auto; display: flex; gap: 6px; }
+.rv-btn { font: inherit; font-size: 13px; padding: 4px 11px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer; }
+.rv-btn:hover { background: var(--surface-2); }
+.rv-ticket { font-size: 16px; margin: 0 0 18px; max-width: 80ch; }
+.rv-lanes { display: grid; gap: 0 18px; max-width: 980px; }
+.rv-lanehead { font-weight: 600; padding: 0 0 8px; font-size: 13px; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
+.rv-turnno { color: var(--faint); font-size: 12px; padding-top: 5px; }
+.rv-cell { padding-bottom: 14px; }
+.rv-card { border-left: 3px solid var(--line); padding: 3px 0 3px 12px; height: 100%; font-size: 13px; }
+.rv-card.rv-off { border-left-color: var(--rv-off); }
+.rv-card.rv-same { border-left-color: var(--rv-path); color: var(--rv-path); }
+.rv-card.rv-none { color: var(--faint); border-left-style: dashed; }
+.rv-card .rv-tool { font-weight: 600; font-family: var(--mono); }
+.rv-card .rv-a { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; font-family: var(--mono); }
+.rv-card .rv-answer { color: var(--muted); }
+.rv-card .rv-note { font-size: 12px; margin-top: 3px; font-weight: 600; }
+.rv-full, .rv-fold { margin-top: 22px; }
+.rv-full summary, .rv-fold summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.rv-full .rv-lanes { max-width: none; margin-top: 14px; }
+.rv-fold { margin-top: 56px; border-top: 1px solid var(--line); padding-top: 18px; }
+.rv-fold[open] summary { margin-bottom: 22px; }
+@media (max-width: 760px) { .rv-models { column-gap: 14px; } .rv-model .rv-n b { font-size: 21px; } }

@@ -142,7 +142,9 @@
     var selected = null;
 
     app.appendChild(themeButton());
-    app.appendChild(el("h1", { text: "Where outputs change" }));
+    var agentRuns = DATA.runs && DATA.runs.runs && DATA.runs.runs.length ? DATA.runs : null;
+    // For an agent the page's title is the question it answers.
+    app.appendChild(el("h1", { text: agentRuns ? "Which model makes " + (agentRuns.agent || "the agent") + "'s decisions?" : "Where outputs change" }));
     var meta = [
       [DATA.parts.length + " " + plural(DATA.parts.length, "part", "parts"), ""],
       [DATA.file, "trace file "],
@@ -150,11 +152,34 @@
       [String(DATA.perPart), "cases per part "],
       [usd(DATA.spentUsd) + " of " + usd(DATA.budgetUsd), "spent "]
     ];
+    if (agentRuns) {
+      // An agent is sampled by run, not by part.
+      meta[0] = [agentRuns.runs.length + " " + plural(agentRuns.runs.length, "run", "runs"), ""];
+      meta[3] = ["", ""];
+    }
     app.appendChild(el("div", { class: "meta" }, meta.filter(function (m) { return m[0]; }).map(function (m) {
       return el("span", null, [m[1], el("b", { text: m[0] })]);
     })));
     if (DATA.stopped) {
       app.appendChild(el("p", { class: "card", text: "The run stopped early (" + DATA.stopped.replace(/_/g, " ") + "). Parts are labelled from the cases that finished." }));
+    }
+
+    // An agent's runs lead the page: the grid below counts the same turns
+    // part by part.
+    if (!agentRuns && (DATA.verdicts || []).length) {
+      // Each model in a sentence, before the grid it sums up.
+      app.appendChild(el("section", { class: "card" }, [el("h2", { text: "What this suggests" })].concat(DATA.verdicts.map(function (v) {
+        return el("p", null, [el("b", { text: v.label + " " + v.model + "  " }), v.line]);
+      }))));
+    }
+    if (agentRuns) {
+      agentRuns.verdicts = DATA.verdicts || [];
+      ezswapRuns(app, agentRuns);
+      // The table of parts is the same turns counted another way: keep it,
+      // out of the way.
+      var fold = el("details", { class: "rv-fold" }, [el("summary", { text: "The same turns as a table, part by part, with every case" })]);
+      app.appendChild(fold);
+      app = fold;
     }
 
     var summaryCard = el("section", { class: "card" });
@@ -475,5 +500,9 @@
     app.appendChild(el("div", { class: "foot" }, [el("p", { text: DATA.footer })]));
   }
 
-  if (DATA.kind === "map") renderMap(); else renderRun();
+  if (DATA.kind === "rerun") {
+    app.appendChild(themeButton());
+    app.appendChild(el("h1", { text: (DATA.agent || "The agent") + ", run again on each model" }));
+    ezswapRerun(app, DATA);
+  } else if (DATA.kind === "map") renderMap(); else renderRun();
 })();

@@ -174,7 +174,7 @@ func (s *session) record() (outcome, error) {
 	if summary.Recorded > 0 {
 		if calls, err := adapters.ReadTraces(file, adapters.ReadTracesOptions{}); err == nil {
 			for _, call := range calls {
-				kase := cases.PrepareCase(call, cases.PrepareCaseOptions{})
+				kase := cases.PrepareCase(call, cases.PrepareCaseOptions{AgentSteps: true})
 				if kase.NotReplayable == nil {
 					replayable++
 				} else {

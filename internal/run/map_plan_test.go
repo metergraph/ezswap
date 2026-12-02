@@ -136,7 +136,7 @@ func TestMapPlanOnlyNamesAndRename(t *testing.T) {
 	}
 }
 
-func TestToolsNotOfferedAndUnreplayableCasesAreLeftOutAndCounted(t *testing.T) {
+func TestOfferedToolsMakeAnAgentStepAndUnreplayableCasesAreLeftOutAndCounted(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "traces.jsonl")
 	var lines []string
@@ -149,8 +149,18 @@ func TestToolsNotOfferedAndUnreplayableCasesAreLeftOutAndCounted(t *testing.T) {
 	)
 	os.WriteFile(file, []byte(strings.Join(lines, "\n")+"\n"), 0o644)
 	p := mapPlan(t, file, nil)
-	if len(p.Cases) != 12 || p.LeftOut["tools_not_offered"] != 1 || p.LeftOut[string(types.ContentTruncated)] != 1 {
+	// The call that offered tools is an agent step, in a part of its own.
+	if len(p.Cases) != 13 || p.LeftOut["tools_not_offered"] != 0 || p.LeftOut[string(types.ContentTruncated)] != 1 {
 		t.Fatalf("%d cases, left out %v", len(p.Cases), p.LeftOut)
+	}
+	var step *types.Case
+	for i := range p.Cases {
+		if p.Cases[i].ID == "tools" {
+			step = &p.Cases[i]
+		}
+	}
+	if step == nil || step.Step == nil || step.Step.Action != types.AnswerAction || step.PartName != "answer @plain" {
+		t.Fatalf("the call that offered tools: %+v", step)
 	}
 	if p.File.Calls != 14 {
 		t.Fatalf("the file's own count is unchanged: %d", p.File.Calls)
@@ -211,4 +221,49 @@ func (f fakeModels) Complete(_ context.Context, call types.ReplayCall) types.Rep
 	f.seen(call.Model)
 	text, finish := "Hello", "stop"
 	return types.ReplyOutcome{Status: "ok", Output: &text, FinishReason: &finish, Flags: []types.ReplayFlag{}}
+}
+
+func TestAnAgentsRunsAreSampledWholeAndTheirTurnsNumbered(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "traces.jsonl")
+	tools := `"tools":[{"type":"function","function":{"name":"lookup","parameters":{"type":"object"}}},{"type":"function","function":{"name":"refund","parameters":{"type":"object"}}}]`
+	call := func(name string) string {
+		return `{"role":"assistant","content":null,"tool_calls":[{"id":"c","type":"function","function":{"name":"` + name + `","arguments":"{}"}}]}`
+	}
+	var lines []string
+	// 12 runs of three turns: lookup, refund, then an answer.
+	for i := 0; i < 12; i++ {
+		id := string(rune('a' + i))
+		head := `"part":"agent","trace_id":"run-` + id + `","request":{"model":"gpt-4o-mini",` + tools + `,"messages":[{"role":"user","content":"Order ` + id + `"}`
+		result := `,{"role":"tool","tool_call_id":"c","content":"ok"}`
+		lines = append(lines,
+			`{"id":"`+id+`1",`+head+`]},"response":{"choices":[{"message":`+call("lookup")+`,"finish_reason":"tool_calls"}]}}`,
+			`{"id":"`+id+`2",`+head+`,`+call("lookup")+result+`]},"response":{"choices":[{"message":`+call("refund")+`,"finish_reason":"tool_calls"}]}}`,
+			`{"id":"`+id+`3",`+head+`,`+call("lookup")+result+`,`+call("refund")+result+`]},"response":{"choices":[{"message":{"role":"assistant","content":"Done."},"finish_reason":"stop"}]}}`,
+		)
+	}
+	os.WriteFile(file, []byte(strings.Join(lines, "\n")+"\n"), 0o644)
+	p := mapPlan(t, file, func(o *PlanOptions) { o.PerPart = 10 })
+	// The latest 10 runs, every turn of each.
+	if len(p.Cases) != 30 {
+		t.Fatalf("%d cases, want 30", len(p.Cases))
+	}
+	turns := map[string][]int{}
+	for _, kase := range p.Cases {
+		if kase.Step == nil || kase.Step.Of != 3 {
+			t.Fatalf("%s: %+v", kase.ID, kase.Step)
+		}
+		if kase.ID[1:] != string(rune('0'+kase.Step.Turn)) {
+			t.Errorf("%s is turn %d", kase.ID, kase.Step.Turn)
+		}
+		turns[*kase.TraceID] = append(turns[*kase.TraceID], kase.Step.Turn)
+	}
+	if len(turns) != 10 || turns["run-a"] != nil || turns["run-b"] != nil {
+		t.Errorf("runs sampled: %v", turns)
+	}
+	for id, got := range turns {
+		if len(got) != 3 {
+			t.Errorf("%s has turns %v", id, got)
+		}
+	}
 }

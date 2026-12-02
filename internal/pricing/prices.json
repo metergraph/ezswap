@@ -2,12 +2,12 @@
  "source": {
   "repository": "https://github.com/metergraph/metergraph",
   "path": "core/src/metergraph_core/data/prices.yaml",
-  "commit": "1c2c4a869ddb12110056423b279bdf773e4c32b2",
+  "commit": "9318c1704e600e8a6afcf714d7eb9f48d6f8dd37",
   "license": "Apache-2.0"
  },
- "version": "2026-11-26.1",
+ "version": "2026-11-27.1",
  "currency": "USD",
- "pricing_verified_at": "2026-11-26",
+ "pricing_verified_at": "2026-11-27",
  "models": [
   {
    "canonical_id": "microsoft/mai-thinking-1",
@@ -1001,6 +1001,30 @@
       "input_includes_cache_read": true,
       "input_includes_cache_write": true
      }
+    },
+    {
+     "provider": "bedrock",
+     "alias": "global.openai.gpt-6.2-sol",
+     "channel": "aws-bedrock",
+     "price_region": [
+      "global"
+     ]
+    },
+    {
+     "provider": "bedrock",
+     "alias": "us.openai.gpt-6.2-sol",
+     "channel": "aws-bedrock-geo",
+     "price_region": [
+      "global"
+     ]
+    },
+    {
+     "provider": "bedrock",
+     "alias": "openai.gpt-6.2-sol",
+     "channel": "aws-bedrock",
+     "price_region": [
+      "us-east-1"
+     ]
     }
    ],
    "prices": [
@@ -1049,6 +1073,57 @@
       }
      },
      "source_url": "https://ai-gateway.vercel.sh/v1/models"
+    },
+    {
+     "channel": "aws-bedrock-geo",
+     "region": "global",
+     "effective_from": "2026-11-17",
+     "input_per_mtok": "2.2",
+     "output_per_mtok": "11",
+     "cache_read_per_mtok": "0.11",
+     "cache_write_5m_per_mtok": "2.75",
+     "rules": {
+      "long_context": {
+       "threshold": 272000,
+       "input_multiplier": 2,
+       "output_multiplier": 1.5
+      }
+     },
+     "source_url": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-2-sol.html"
+    },
+    {
+     "channel": "aws-bedrock",
+     "region": "global",
+     "effective_from": "2026-11-17",
+     "input_per_mtok": "2",
+     "output_per_mtok": "10",
+     "cache_read_per_mtok": "0.1",
+     "cache_write_5m_per_mtok": "2.5",
+     "rules": {
+      "long_context": {
+       "threshold": 272000,
+       "input_multiplier": 2,
+       "output_multiplier": 1.5
+      }
+     },
+     "source_url": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-2-sol.html"
+    },
+    {
+     "channel": "aws-bedrock",
+     "region": "us-east-1",
+     "effective_from": "2026-11-17",
+     "input_per_mtok": "2.2",
+     "output_per_mtok": "11",
+     "cache_read_per_mtok": "0.11",
+     "cache_write_5m_per_mtok": "2.75",
+     "rules": {
+      "long_context": {
+       "threshold": 272000,
+       "input_multiplier": 2,
+       "output_multiplier": 1.5
+      }
+     },
+     "source_url": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-2-sol.html"
     }
    ]
   },
@@ -1088,6 +1163,30 @@
       "input_includes_cache_read": true,
       "input_includes_cache_write": true
      }
+    },
+    {
+     "provider": "bedrock",
+     "alias": "global.openai.gpt-6.2-astra",
+     "channel": "aws-bedrock",
+     "price_region": [
+      "global"
+     ]
+    },
+    {
+     "provider": "bedrock",
+     "alias": "us.openai.gpt-6.2-astra",
+     "channel": "aws-bedrock-geo",
+     "price_region": [
+      "global"
+     ]
+    },
+    {
+     "provider": "bedrock",
+     "alias": "openai.gpt-6.2-astra",
+     "channel": "aws-bedrock",
+     "price_region": [
+      "us-east-1"
+     ]
     }
    ],
    "prices": [
@@ -1136,6 +1235,57 @@
       }
      },
      "source_url": "https://ai-gateway.vercel.sh/v1/models"
+    },
+    {
+     "channel": "aws-bedrock-geo",
+     "region": "global",
+     "effective_from": "2026-11-17",
+     "input_per_mtok": "8.8",
+     "output_per_mtok": "44",
+     "cache_read_per_mtok": "0.44",
+     "cache_write_5m_per_mtok": "11",
+     "rules": {
+      "long_context": {
+       "threshold": 272000,
+       "input_multiplier": 2,
+       "output_multiplier": 1.5
+      }
+     },
+     "source_url": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-2-astra.html"
+    },
+    {
+     "channel": "aws-bedrock",
+     "region": "global",
+     "effective_from": "2026-11-17",
+     "input_per_mtok": "8",
+     "output_per_mtok": "40",
+     "cache_read_per_mtok": "0.4",
+     "cache_write_5m_per_mtok": "10",
+     "rules": {
+      "long_context": {
+       "threshold": 272000,
+       "input_multiplier": 2,
+       "output_multiplier": 1.5
+      }
+     },
+     "source_url": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-2-astra.html"
+    },
+    {
+     "channel": "aws-bedrock",
+     "region": "us-east-1",
+     "effective_from": "2026-11-17",
+     "input_per_mtok": "8.8",
+     "output_per_mtok": "44",
+     "cache_read_per_mtok": "0.44",
+     "cache_write_5m_per_mtok": "11",
+     "rules": {
+      "long_context": {
+       "threshold": 272000,
+       "input_multiplier": 2,
+       "output_multiplier": 1.5
+      }
+     },
+     "source_url": "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-openai-gpt-6-2-astra.html"
     }
    ]
   },
@@ -2012,6 +2162,114 @@
       "varies_by_provider": true
      },
      "source_url": "https://openrouter.ai/api/v1/models"
+    }
+   ]
+  },
+  {
+   "canonical_id": "openai/text-embedding-3-small",
+   "publisher": "openai",
+   "aliases": [
+    {
+     "provider": "openai",
+     "alias": "text-embedding-3-small",
+     "channel": "openai-api"
+    },
+    {
+     "provider": "openai",
+     "alias": "openai/text-embedding-3-small",
+     "channel": "openai-api"
+    },
+    {
+     "provider": "litellm",
+     "alias": "text-embedding-3-small",
+     "channel": "openai-api"
+    },
+    {
+     "provider": "unknown",
+     "alias": "text-embedding-3-small",
+     "channel": "openai-api"
+    }
+   ],
+   "prices": [
+    {
+     "channel": "openai-api",
+     "region": "global",
+     "effective_from": "2024-01-25",
+     "input_per_mtok": "0.02",
+     "output_per_mtok": "0",
+     "source_url": "https://developers.openai.com/api/docs/pricing"
+    }
+   ]
+  },
+  {
+   "canonical_id": "openai/text-embedding-3-large",
+   "publisher": "openai",
+   "aliases": [
+    {
+     "provider": "openai",
+     "alias": "text-embedding-3-large",
+     "channel": "openai-api"
+    },
+    {
+     "provider": "openai",
+     "alias": "openai/text-embedding-3-large",
+     "channel": "openai-api"
+    },
+    {
+     "provider": "litellm",
+     "alias": "text-embedding-3-large",
+     "channel": "openai-api"
+    },
+    {
+     "provider": "unknown",
+     "alias": "text-embedding-3-large",
+     "channel": "openai-api"
+    }
+   ],
+   "prices": [
+    {
+     "channel": "openai-api",
+     "region": "global",
+     "effective_from": "2024-01-25",
+     "input_per_mtok": "0.13",
+     "output_per_mtok": "0",
+     "source_url": "https://developers.openai.com/api/docs/pricing"
+    }
+   ]
+  },
+  {
+   "canonical_id": "openai/text-embedding-ada-002",
+   "publisher": "openai",
+   "aliases": [
+    {
+     "provider": "openai",
+     "alias": "text-embedding-ada-002",
+     "channel": "openai-api"
+    },
+    {
+     "provider": "openai",
+     "alias": "openai/text-embedding-ada-002",
+     "channel": "openai-api"
+    },
+    {
+     "provider": "litellm",
+     "alias": "text-embedding-ada-002",
+     "channel": "openai-api"
+    },
+    {
+     "provider": "unknown",
+     "alias": "text-embedding-ada-002",
+     "channel": "openai-api"
+    }
+   ],
+   "prices": [
+    {
+     "channel": "openai-api",
+     "region": "global",
+     "effective_from": "2023-06-13",
+     "input_per_mtok": "0.1",
+     "output_per_mtok": "0",
+     "source_url": "https://developers.openai.com/api/docs/pricing"
     }
    ]
   },
@@ -11072,6 +11330,16 @@
      "channel": "anthropic-api"
     },
     {
+     "provider": "bedrock",
+     "alias": "anthropic.claude-3-5-haiku-20241022",
+     "channel": "aws-bedrock"
+    },
+    {
+     "provider": "bedrock",
+     "alias": "us.anthropic.claude-3-5-haiku-20241022",
+     "channel": "aws-bedrock-geo"
+    },
+    {
      "provider": "anthropic",
      "alias": "claude-3-5-haiku-latest",
      "channel": "anthropic-api",
@@ -11104,6 +11372,52 @@
      "cache_read_per_mtok": "0.08",
      "cache_write_5m_per_mtok": "1",
      "source_url": "https://vercel.com/ai-gateway/models/claude-haiku-3.5/providers"
+    },
+    {
+     "channel": "aws-bedrock",
+     "region": "global",
+     "effective_from": "2024-11-04",
+     "effective_to": "2024-12-03",
+     "input_per_mtok": "1",
+     "output_per_mtok": "5",
+     "batch_input_per_mtok": "0.5",
+     "batch_output_per_mtok": "2.5",
+     "source_url": "https://aws.amazon.com/bedrock/pricing/"
+    },
+    {
+     "channel": "aws-bedrock",
+     "region": "global",
+     "effective_from": "2024-12-03",
+     "input_per_mtok": "0.8",
+     "output_per_mtok": "4",
+     "cache_read_per_mtok": "0.08",
+     "cache_write_5m_per_mtok": "1",
+     "batch_input_per_mtok": "0.5",
+     "batch_output_per_mtok": "2.5",
+     "source_url": "https://aws.amazon.com/bedrock/pricing/"
+    },
+    {
+     "channel": "aws-bedrock-geo",
+     "region": "global",
+     "effective_from": "2024-11-04",
+     "effective_to": "2024-12-03",
+     "input_per_mtok": "1",
+     "output_per_mtok": "5",
+     "batch_input_per_mtok": "0.5",
+     "batch_output_per_mtok": "2.5",
+     "source_url": "https://aws.amazon.com/bedrock/pricing/"
+    },
+    {
+     "channel": "aws-bedrock-geo",
+     "region": "global",
+     "effective_from": "2024-12-03",
+     "input_per_mtok": "0.8",
+     "output_per_mtok": "4",
+     "cache_read_per_mtok": "0.08",
+     "cache_write_5m_per_mtok": "1",
+     "batch_input_per_mtok": "0.5",
+     "batch_output_per_mtok": "2.5",
+     "source_url": "https://aws.amazon.com/bedrock/pricing/"
     }
    ]
   },
@@ -23428,6 +23742,7 @@
      "channel": "xai-api",
      "region": "global",
      "effective_from": "2026-10-29",
+     "effective_to": "2026-11-19",
      "input_per_mtok": "1",
      "output_per_mtok": "2",
      "cache_read_per_mtok": "0.2",

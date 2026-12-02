@@ -52,7 +52,7 @@ func TestRecordingCountsCallsByPart(t *testing.T) {
 	for _, want := range []string{
 		"ezswap record", "Started fresh. The previous recording is now ezswap-out/traces-20261119-164000.jsonl.",
 		"route-ticket", "draft-reply", "5 calls recorded", "not recorded: 1 stream cut", "LATEST", "16:40:00  stream cut",
-		"q or Ctrl-C stops recording",
+		"q stops",
 	} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("frame lacks %q:\n%s", want, frame)

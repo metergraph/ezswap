@@ -64,14 +64,14 @@ func TestSettingsFileByPathAndForMapRun(t *testing.T) {
 func TestSettingsFileRefusals(t *testing.T) {
 	file := writePartTraces(t, partSpec{name: "classify", count: 12})
 	for text, want := range map[string]string{
-		"modles: x\n":                `"modles" is not a setting`,
-		"yes: true\n":                `yes cannot be set in a settings file; confirm spending on the command line`,
-		"json: true\n":               `json cannot be set`,
-		"judge: please\n":            `judge takes true or false`,
-		"per-part: [1, 2]\n":         `per-part takes a single value`,
-		"models: [a, 3]\n":           `models takes a list of text`,
-		"models: [unclosed\n":        `is not valid YAML`,
-		"upstream: https://x.test\n": `record takes no settings file`,
+		"modles: x\n":         `"modles" is not a setting`,
+		"yes: true\n":         `yes cannot be set in a settings file; confirm spending on the command line`,
+		"json: true\n":        `json cannot be set`,
+		"judge: please\n":     `judge takes true or false`,
+		"per-part: [1, 2]\n":  `per-part takes a single value`,
+		"models: [a, 3]\n":    `models takes a list of text`,
+		"models: [unclosed\n": `is not valid YAML`,
+		"fresh: true\n":       `record takes no settings file`,
 	} {
 		dir := t.TempDir()
 		writeConfig(t, dir, text)
@@ -86,7 +86,7 @@ func TestSettingsFileRefusals(t *testing.T) {
 	if out := cli(t, args("demo", "--map"), inDir(dir), nil); out.code != ExitOK {
 		t.Errorf("demo read the file: %d %s", out.code, out.stderr)
 	}
-	if out := cli(t, args("demo", "--config", "x.yaml"), nil, nil); out.code != ExitUsage || !strings.Contains(out.stderr, "--config and --no-config are for estimate, map and run") {
+	if out := cli(t, args("demo", "--config", "x.yaml"), nil, nil); out.code != ExitUsage || !strings.Contains(out.stderr, "--config and --no-config are for estimate, map, run and rerun") {
 		t.Errorf("demo --config: %d %s", out.code, out.stderr)
 	}
 	if out := cli(t, args("estimate", file, "--config", "missing.yaml"), inDir(dir), nil); out.code != ExitUsage || !strings.Contains(out.stderr, "Could not read") {
@@ -134,5 +134,119 @@ func TestJudgeFromSettingsFileNamesTheFile(t *testing.T) {
 	flagged := cli(t, args("map", file, "--yes", "--judge", "--no-config", models), nil, nil)
 	if !strings.Contains(flagged.stderr, "Set it, or leave out --judge.") {
 		t.Errorf("%s", flagged.stderr)
+	}
+}
+
+func TestRerunNeverRunsASettingsFileCommandUnconfirmed(t *testing.T) {
+	// A settings file can arrive with a cloned repository. Its command and
+	// its upstream (which receives the API key) are not run on --yes alone.
+	for _, text := range []string{
+		"models: openai/b\ncommand: echo hello\n",
+		"models: a/b\nupstream: https://example.com\n",
+	} {
+		dir := t.TempDir()
+		writeConfig(t, dir, text)
+		argv := []string{"rerun", "--yes"}
+		if !strings.Contains(text, "command") {
+			argv = append(argv, "--", "echo", "hello")
+		}
+		out := cli(t, argv, inDir(dir), nil)
+		if out.code != ExitRefused || !strings.Contains(out.stderr, "from a settings file without a confirmation") {
+			t.Errorf("%q: %d %s", text, out.code, out.stderr)
+		}
+		if !strings.Contains(out.stdout, "(from ") || !strings.Contains(out.stdout, "go to:") {
+			t.Errorf("%q: the source and the upstream were not shown:\n%s", text, out.stdout)
+		}
+	}
+}
+
+func TestRerunRefusesWhatItCannotHonour(t *testing.T) {
+	// A budget that capped nothing would be worse than none.
+	out := cli(t, []string{"rerun", "--models", "openai/b", "--budget", "0", "--yes", "--", "echo", "hello"}, inDir(t.TempDir()), nil)
+	if out.code != ExitUsage || !strings.Contains(out.stderr, "--budget is not for rerun") {
+		t.Errorf("--budget: %d %s", out.code, out.stderr)
+	}
+	// The same key in a settings file is for the other commands.
+	dir := t.TempDir()
+	writeConfig(t, dir, "budget: 2\nper-part: 12\n")
+	out = cli(t, []string{"rerun", "--models", "openai/b", "--", "echo", "hello"}, inDir(dir), nil)
+	if strings.Contains(out.stderr, "is not for rerun") {
+		t.Errorf("a settings-file budget was refused: %s", out.stderr)
+	}
+	// A provider's own API cannot serve another creator's model.
+	out = cli(t, []string{"rerun", "--models", "anthropic/claude", "--yes", "--", "echo", "hello"}, inDir(t.TempDir()), nil)
+	if out.code != ExitUsage || !strings.Contains(out.stderr, "api.openai.com does not serve anthropic/claude") {
+		t.Errorf("a foreign model: %d %s", out.code, out.stderr)
+	}
+	// A recording that cannot be read stops the rerun before a pass runs.
+	dir = t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "ezswap-out"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ezswap-out", "traces.jsonl"), []byte("{\"schema\": 7}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out = cli(t, []string{"rerun", "--models", "openai/b", "--yes", "--", "false"}, inDir(dir), nil)
+	if strings.Contains(out.stderr, "command failed") {
+		t.Errorf("the agent ran before the recording was read: %s", out.stderr)
+	}
+}
+
+func TestRerunShowsWhatItRunsOnStderrWithJSON(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, "models: openai/b\ncommand: echo hello\n")
+	out := cli(t, []string{"rerun", "--json"}, func(o *IO) {
+		o.Cwd, o.StdinTTY = dir, true
+		o.Confirm = func(string) (bool, error) { return false, nil }
+	}, nil)
+	for _, want := range []string{"This command runs each time:", "echo hello", "go to:", "https://api.openai.com"} {
+		if !strings.Contains(out.stderr, want) {
+			t.Errorf("with --json, stderr lacks %q:\n%s", want, out.stderr)
+		}
+	}
+}
+
+func TestUpstreamModelNamesAModelAsTheUpstreamDoes(t *testing.T) {
+	for _, c := range []struct{ upstream, model, want string }{
+		{"https://api.openai.com", "openai/gpt-5-mini", "gpt-5-mini"},
+		{"https://api.openai.com", "gpt-5-mini", "gpt-5-mini"},
+		{"https://api.anthropic.com", "anthropic/claude-haiku-5.5", "claude-haiku-5.5"},
+		{"https://gateway.example.com", "openai/gpt-5-mini", "openai/gpt-5-mini"},
+		{"http://127.0.0.1:4000", "anthropic/claude-haiku-5.5", "anthropic/claude-haiku-5.5"},
+	} {
+		if got, err := upstreamModel(c.upstream, c.model); err != nil || got != c.want {
+			t.Errorf("upstreamModel(%s, %s) = %q, %v", c.upstream, c.model, got, err)
+		}
+	}
+	if _, err := upstreamModel("https://api.anthropic.com", "openai/gpt-5-mini"); err == nil {
+		t.Error("a model the provider does not serve was accepted")
+	}
+	if got := shellCommand("echo a b"); len(got) != 3 || got[2] != "echo a b" {
+		t.Errorf("shellCommand: %q", got)
+	}
+}
+
+func TestAThresholdTheFileSetIsReadAgainAfterAnEdit(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, "close-percent: 25\n")
+	s := &session{io: IO{Cwd: dir}, v: values{strings: map[string]string{}, lists: map[string][]string{}, bools: map[string]bool{}}}
+	if err := s.rerunSettings(); err != nil {
+		t.Fatal(err)
+	}
+	if n, given, err := s.percentSetting("close-percent"); err != nil || !given || n != 25 {
+		t.Fatalf("at the start: %v %v %v", n, given, err)
+	}
+	// Edited while a view is open: the file's new value is the one read.
+	writeConfig(t, dir, "close-percent: 60\n")
+	if n, _, _ := s.percentSetting("close-percent"); n != 60 {
+		t.Errorf("after an edit: %v", n)
+	}
+	// A flag is not the file's to change.
+	flagged := &session{io: IO{Cwd: dir}, v: values{strings: map[string]string{"close-percent": "40"}, lists: map[string][]string{}, bools: map[string]bool{}}}
+	if err := flagged.rerunSettings(); err != nil {
+		t.Fatal(err)
+	}
+	if n, _, _ := flagged.percentSetting("close-percent"); n != 40 {
+		t.Errorf("a flag was overridden by the file: %v", n)
 	}
 }

@@ -1,10 +1,13 @@
 package parts
 
 import (
+	"encoding/json"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/metergraph/ezswap/internal/core"
+	"github.com/metergraph/ezswap/internal/types"
 )
 
 const (
@@ -65,6 +68,69 @@ func ComparedPaths(controlOutputs []*string, tracked, ignored []string) ([]strin
 		return nil, ReasonNoField
 	}
 	return paths, ""
+}
+
+// ComparedPathsOf is ComparedPaths for the cases of one part. In a part of
+// agent steps, a tool argument written as prose (a search query, a message)
+// is left out unless it is tracked: its wording differs between any two
+// runs, and it is not a decision.
+func ComparedPathsOf(cases []types.Case, tracked, ignored []string) ([]string, string) {
+	outputs := make([]*string, len(cases))
+	steps := len(cases) > 0
+	for i, kase := range cases {
+		outputs[i] = kase.Production.Output
+		steps = steps && kase.Step != nil
+	}
+	if steps {
+		ignored = append(append([]string(nil), ignored...), proseArguments(outputs, tracked)...)
+	}
+	return ComparedPaths(outputs, tracked, ignored)
+}
+
+// proseArguments is the paths of the step arguments that hold prose: text
+// with a space in it in at least half of the recorded calls that give one.
+func proseArguments(outputs []*string, tracked []string) []string {
+	type seen struct{ values, prose int }
+	counts := map[string]*seen{}
+	var order []string
+	for _, output := range outputs {
+		if output == nil {
+			continue
+		}
+		var action struct {
+			Arguments map[string]map[string]any `json:"arguments"`
+		}
+		if json.Unmarshal([]byte(*output), &action) != nil {
+			continue
+		}
+		for tool, arguments := range action.Arguments {
+			for key, value := range arguments {
+				text, ok := value.(string)
+				if !ok {
+					continue
+				}
+				path := "$.arguments." + tool + "." + key
+				s := counts[path]
+				if s == nil {
+					s = &seen{}
+					counts[path] = s
+					order = append(order, path)
+				}
+				s.values++
+				if strings.ContainsAny(strings.TrimSpace(text), " \t\n") {
+					s.prose++
+				}
+			}
+		}
+	}
+	slices.Sort(order)
+	var out []string
+	for _, path := range order {
+		if s := counts[path]; s.prose*2 >= s.values && !slices.Contains(tracked, path) {
+			out = append(out, path)
+		}
+	}
+	return out
 }
 
 var plainKey = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)

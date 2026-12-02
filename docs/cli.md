@@ -22,8 +22,9 @@ through three steps, and first asks which to start at:
    choose.
 3. **Map.** The spend confirmation, the progress and the map explorer.
 
-Start at Analyze with a trace file you already have, or at Map to open a
-finished `run.json`. Every step is also a command of its own, below.
+After Record it asks what to do with the recording: Rerun, which runs your
+agent again on other models (see [Rerun](rerun.md)), or Analyze. Start at
+Rerun or Analyze directly, or open a finished `run.json` or `rerun.json`. Every step is also a command of its own, below.
 Without a terminal it prints the help.
 
 The first time, the workflow asks whether to share anonymous usage. It is
@@ -64,7 +65,7 @@ The README lists every way to install it.
 | `estimate <traces> --map` | Lists the parts of the app (name, how it was named, cases, compared fields, expected cost) and prices a map. Makes no provider call. Writes the names file. |
 | `map <traces>` | Estimates, asks before spending, replays a sample of every part on every model and twice on production's model, then writes `run.json` and prints the map. See [the sensitivity map](sensitivity-map.md). |
 | `run <traces>` | Estimates, asks before spending, replays every case on every model plus the noise floor, then writes `run.json` and prints the report. |
-| `judge <run.json>` | Judges the free-text parts of a run that `map` made, writes the verdicts into the same `run.json` and prints the map. Pairs already judged are not asked again. See [judged parts](sensitivity-map.md#judged-free-text-parts). |
+| `judge <run.json>` | Judges the free-text parts of a run that `map` made, writes the verdicts into the same `run.json` and prints the map. Pairs already judged are not asked again. See [judged parts](sensitivity-map.md#judged-free-text-parts). For a `rerun.json`, judges each task's final answer against the recording's (see [Rerun](rerun.md#comparing-the-final-answers)). |
 | `report <run.json>` | Opens the interactive explorer on an existing run. Without an interactive terminal, or with `--no-interactive`, it prints the report instead. On a run that `map` made it prints the map, never the explorer. |
 
 The report and the map live in the terminal. ezswap writes three files and
@@ -183,7 +184,7 @@ display options:
 |---|---|---|
 | `--judge` | off | `map`: compare free-text parts with a judge model. `estimate --map`: show those parts as judged and price the judging. See [judged parts](sensitivity-map.md#judged-free-text-parts). |
 | `--map` | off | `estimate`: list the parts and price a map. `demo`: print the bundled map. `report`: accepted on a run that `map` made (which prints the map either way), a usage error on any other run. |
-| `--per-part N` | 20 | The latest N replayable cases of each part, one per trace id (10 to 200). |
+| `--per-part N` | 20 | The latest N replayable cases of each part, one per trace id (10 to 200). For an agent, the latest N runs, every step of each: see [agent steps](sensitivity-map.md#agent-steps). |
 | `--part-key KEY` | none | The key that holds the part name in your records. See [trace formats](trace-format.md#parts). |
 | `--ignore PATH` | none | Leave a field out of the comparison, such as a generated id: `--ignore '$.request_id'`. Repeat it, or separate paths with commas. |
 | `--only NAME` | all parts | Keep these parts, by name or key. Repeat it, or separate names with commas. |

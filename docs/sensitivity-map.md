@@ -220,15 +220,9 @@ cases of each part, one per trace id. Calls are ordered by time when every
 call has a time, and by their order in the file otherwise. `map` does not
 take `--sample`.
 
-Two kinds of call are left out before sampling. The estimate counts them and
-gives the reason.
-
-- Calls a replay cannot reproduce. The reasons are listed under "Not
-  replayable" in [trace formats](trace-format.md#not-replayable).
-- Calls where production offered tools that a replay would not offer. An
-  ordinary `run` replays these without the tools and grades them `partial`.
-  A map leaves them out, because a missing tool changes answers for a reason
-  that has nothing to do with the model.
+Calls a replay cannot reproduce are left out before sampling. The estimate
+counts them and gives the reason. The reasons are listed under "Not
+replayable" in [trace formats](trace-format.md#not-replayable).
 
 ### What is sent
 
@@ -359,6 +353,117 @@ A treatment's block ends with notes when they apply:
   cap, and how many of those spent most of it reasoning. A reasoning model
   given the app's cap can use all of it thinking and return nothing. Rerun
   with `--max-tokens` or `--reasoning-effort` to see the model with room.
+
+## Agent steps
+
+An agent calls a model in a loop: the model asks for a tool, the app runs
+it, and the next call carries the result. `map` replays each of those calls
+as one **step**.
+
+- A call is a step when it offers tools the model is free to call, or when
+  its conversation already holds tool calls and their results.
+- A replay of a step sends the conversation exactly as it was recorded, tool
+  results included, and offers the same tools. **No tool runs again**, so a
+  replay has no side effect and needs nothing from your app.
+- What is compared is the **next action**: the tools the model calls and
+  their arguments, or the text it answers with.
+
+### How steps become parts
+
+An agent's steps share one system prompt, so they would be one part. `map`
+splits them by what production did next: the first tool it called, or
+`answer` when it replied in text. Each part then compares like with like.
+
+```text
+PART             FROM        CASES  COMPARED
+answer @support~ name           40  judged: free text
+escalate @suppo~ name           37  3 fields
+lookup_account ~ name           20  3 fields
+page_security @~ name           12  5 fields
+```
+
+- A named part is `<action> @<name>`, such as `page_security @support-agent`.
+  Its key is `name:` and that name.
+- An unnamed step is fingerprinted from the system prompt, the names of the
+  offered tools and the response schema. Its key is
+  `step1:<hash>:<action>` and its default name `<action> @agent-<hash>`.
+- `--name`, `--only` and the names file work on these parts as on any other.
+
+### Which steps are sampled
+
+For an agent, `--per-part N` takes the agent's latest N **runs** (trace ids)
+and replays every step of each, so a run can be read from its first turn to
+its last. A part can then hold more than N cases, when a run calls one tool
+on two turns. Each step keeps its turn number and its run's length.
+
+### Reading an agent's map
+
+The explorer and the HTML page (`--html`, or `o` in the explorer) open on
+the agent. Everything on them is one measure: how often a model did what
+the recording did.
+
+- **Which model?** One row per model, the best first: the cost of a run
+  against production's, and the runs it did the same way, `29 of 48`. A run
+  counts when every turn in it matched. The last row is production's own
+  model run again, which is what no change scores.
+- **Where?** For the chosen model, the turns it did the same at, by what
+  the recording did there: `page_security 1 of 13` beside `11 of 13` for
+  the rerun. That says which decision to fix a prompt for, or keep on the
+  current model.
+- **Show me.** One run: what the recording did at each turn, and beside it
+  what the model did at that turn, or `= the same`.
+
+Each turn is compared on its own, from the recorded history. Nothing
+carries over from one turn to the next.
+
+- **What counts as the same:** the same tools with the same decisions, or
+  an answer where the recording answered. An answer in other words is the
+  same unless you ask to count it (the page's checkbox, `t` in the
+  explorer), since production's own rerun rewords its answers too.
+
+In the explorer, up and down choose a model, enter opens its runs, left and
+right step through them, `n` goes to the next run that differs, and `g`
+shows the grid of parts.
+
+### What is compared in a step
+
+A step that called tools is compared as this JSON:
+
+```json
+{"tool": "lookup_account + page_security",
+ "arguments": {"page_security": {"rule": 1, "account_id": "ACC-10512"},
+               "lookup_account": {"account_id": "ACC-10512"}}}
+```
+
+- `tool` is the tools called in one turn, in name order: calls made in one
+  turn run side by side, so their order is not a decision. A model that
+  calls a different tool, or fewer at once, has changed it.
+- `arguments` holds each call's arguments under its tool's name. A second
+  call to one tool is `name#2`.
+- The compared fields are chosen from these as for any JSON output, so
+  `$.tool` and arguments such as `$.arguments.page_security.rule` are
+  counted, each against the rerun.
+- An argument written as prose is left out: a search query or a message,
+  where at least half of the recorded values hold a space. Its wording
+  differs between any two runs. `--track` puts one back.
+- A step that called no tool is its text. In an `answer` part that is free
+  text, so `--judge` compares it. A model that calls a tool where production
+  answered shows as a changed answer.
+
+### What a step replay does not tell you
+
+- It does not run the agent. Each step starts from production's own history,
+  so it shows where a model would **act differently at that point**, not
+  whether it would finish the task, or in how many steps.
+- A model that skips a tool at one step might call it at the next. The map
+  counts the step as changed either way.
+- Steps are read from OpenAI chat messages, Anthropic messages and
+  OpenTelemetry GenAI messages. A step in another shape (OpenAI Responses
+  items, Gemini contents), one that offers a tool the provider runs itself,
+  and one with tool calls but no tool definitions are not replayable.
+- A step may send up to 256 KiB of input, since it carries the tool results
+  before it. Reasoning blocks a model wrote for itself are left out: another
+  model cannot be sent them.
 
 ## Judged free-text parts
 
@@ -518,7 +623,8 @@ treatment:
   `RERUN` together.
 - **Free-text parts are compared only with `--judge`,** and then by a model
   whose accuracy on this task has not been published. Read the cases.
-- **Calls that offered tools are left out**, unless the call forced its one
-  tool. A part made mostly of such calls can end up with too few cases.
+- **An agent is replayed one step at a time,** each from production's own
+  history. The map shows where a model would act differently, not whether
+  it would finish the task. See [agent steps](#agent-steps).
 - **A label is read from a sample.** Ten paired cases is the minimum for a
   label, not a guarantee. Read the label beside the counts and the cases.

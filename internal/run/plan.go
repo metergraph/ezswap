@@ -98,6 +98,12 @@ type PartPlan struct {
 	// This part alone, for display. Each is rounded up, so they can sum to
 	// slightly more than the plan's estimate.
 	Estimate types.Estimate
+	// Set when every sampled case is an agent step: the agent's name (the
+	// part name the developer gave, else "agent-<hash>"), what production
+	// did next at these steps, and how many tools the agent is offered.
+	Agent  string
+	Action string
+	Tools  int
 }
 
 // FileCounts is what the file held, before sampling.
@@ -130,8 +136,8 @@ type RunPlan struct {
 	// What the names passed in did not match.
 	PartNotes []string
 	// Cases the map leaves out before sampling, by reason: ezswap's
-	// not-replayable reasons, and "tools_not_offered" for calls whose tools a
-	// replay would strip.
+	// not-replayable reasons. A call that offers tools is an agent step in a
+	// map, so "tools_not_offered" no longer occurs here.
 	LeftOut map[string]int
 }
 
@@ -370,13 +376,16 @@ func PlanRun(options PlanOptions) (*RunPlan, error) {
 	traceKeys := map[string]bool{}
 	timestamps := make([]*string, len(calls))
 	for i, call := range calls {
-		all[i] = cases.PrepareCase(call, cases.PrepareCaseOptions{AllowNoSearch: options.AllowNoSearch})
+		all[i] = cases.PrepareCase(call, cases.PrepareCaseOptions{AllowNoSearch: options.AllowNoSearch, AgentSteps: options.Map})
 		if call.TraceID != nil {
 			traceKeys[*call.TraceID] = true
 		} else {
 			traceKeys[fmt.Sprintf("call:%d", i)] = true
 		}
 		timestamps[i] = call.TS
+	}
+	if options.Map {
+		numberTurns(all)
 	}
 	var sampled []types.Case
 	var mapParts []mapPart
@@ -482,6 +491,114 @@ func PlanRun(options PlanOptions) (*RunPlan, error) {
 	}, nil
 }
 
+// agentKey names the agent a step belongs to: the part name the developer
+// gave, else the fingerprint of its prompt and tools.
+func agentKey(kase types.Case) string {
+	if kase.Part != nil && *kase.Part != "" {
+		return "name:" + *kase.Part
+	}
+	return "fp:" + parts.Fingerprint(kase)
+}
+
+// numberTurns writes each agent step's place in its run: Turn, counting
+// from 1 in the file's order, and Of, the run's length. A run is the calls
+// of one trace id that share a part name. A call that cannot be replayed
+// still takes a turn, so the numbers match what was recorded.
+func numberTurns(all []types.Case) {
+	type run struct{ indexes, turns []int }
+	runs := map[string]*run{}
+	count := map[string]int{}
+	for i := range all {
+		kase := &all[i]
+		if kase.TraceID == nil || *kase.TraceID == "" {
+			if kase.Step != nil {
+				kase.Step.Turn, kase.Step.Of = 1, 1
+			}
+			continue
+		}
+		part := ""
+		if kase.Part != nil {
+			part = *kase.Part
+		}
+		key := *kase.TraceID + "\x00" + part
+		count[key]++
+		if kase.Step == nil {
+			continue
+		}
+		if runs[key] == nil {
+			runs[key] = &run{}
+		}
+		runs[key].indexes = append(runs[key].indexes, i)
+		runs[key].turns = append(runs[key].turns, count[key])
+	}
+	for key, r := range runs {
+		for k, i := range r.indexes {
+			all[i].Step.Turn, all[i].Step.Of = r.turns[k], count[key]
+		}
+	}
+}
+
+// sampledRuns is, for each agent, the trace ids of its latest perPart runs.
+// A map replays every step of those runs, so a run can be read from its
+// first turn to its last.
+func sampledRuns(eligible []types.Case, perPart int) map[string]map[string]bool {
+	byAgent := map[string][]types.Case{}
+	for _, kase := range eligible {
+		if kase.Step != nil && kase.TraceID != nil && *kase.TraceID != "" {
+			byAgent[agentKey(kase)] = append(byAgent[agentKey(kase)], kase)
+		}
+	}
+	out := map[string]map[string]bool{}
+	for agent, steps := range byAgent {
+		out[agent] = map[string]bool{}
+		for _, kase := range SampleCases(steps, perPart) {
+			out[agent][*kase.TraceID] = true
+		}
+	}
+	return out
+}
+
+// stepsOfSampledRuns is the members that are steps of a sampled run, when
+// every member is an agent step with a trace id.
+func stepsOfSampledRuns(members []types.Case, runs map[string]map[string]bool) ([]types.Case, bool) {
+	var out []types.Case
+	for _, kase := range members {
+		if kase.Step == nil || kase.TraceID == nil || *kase.TraceID == "" {
+			return nil, false
+		}
+		if runs[agentKey(kase)][*kase.TraceID] {
+			out = append(out, kase)
+		}
+	}
+	return out, len(members) > 0
+}
+
+// agentOf is the agent a part's cases are steps of, what production did
+// next at them and the number of tools offered; empty when any case is not
+// a step, or the steps do not share one action.
+func agentOf(sampled []types.Case) (string, string, int) {
+	if len(sampled) == 0 {
+		return "", "", 0
+	}
+	var agent, action string
+	tools := 0
+	for i, kase := range sampled {
+		if kase.Step == nil {
+			return "", "", 0
+		}
+		name := "agent-" + parts.Fingerprint(kase)[:6]
+		if kase.Part != nil && *kase.Part != "" {
+			name = *kase.Part
+		}
+		if i > 0 && (name != agent || kase.Step.Action != action) {
+			return "", "", 0
+		}
+		agent, action = name, kase.Step.Action
+		tools = max(tools, len(kase.Step.ToolNames))
+	}
+	return agent, action, tools
+}
+
 type mapPart struct {
 	plan  PartPlan
 	cases []types.Case
@@ -525,6 +642,7 @@ func planParts(all []types.Case, perPart int, options PlanOptions) ([]mapPart, [
 	if err := parts.CheckFingerprints(selected); err != nil {
 		return nil, nil, nil, nil, err
 	}
+	runs := sampledRuns(eligible, perPart)
 	out := make([]mapPart, 0, len(selected))
 	for _, part := range selected {
 		members := make([]types.Case, len(part.Cases))
@@ -532,21 +650,19 @@ func planParts(all []types.Case, perPart int, options PlanOptions) ([]mapPart, [
 			members[i] = eligible[index]
 		}
 		sampled := SampleCases(members, perPart)
-		outputs := make([]*string, len(sampled))
-		for i, kase := range sampled {
-			outputs[i] = kase.Production.Output
+		if whole, ok := stepsOfSampledRuns(members, runs); ok {
+			sampled = whole
 		}
-		paths, reason := parts.ComparedPaths(outputs, options.TrackedFields, options.IgnoredFields)
+		paths, reason := parts.ComparedPathsOf(sampled, options.TrackedFields, options.IgnoredFields)
 		if reason == "" && len(sampled) < parts.MinCases {
 			reason = parts.ReasonTooFew
 		}
-		out = append(out, mapPart{
-			plan: PartPlan{
-				Keys: part.Keys, Name: part.Name, Source: part.Source,
-				Available: len(members), Sampled: len(sampled), Paths: paths, Reason: reason,
-			},
-			cases: sampled,
-		})
+		plan := PartPlan{
+			Keys: part.Keys, Name: part.Name, Source: part.Source,
+			Available: len(members), Sampled: len(sampled), Paths: paths, Reason: reason,
+		}
+		plan.Agent, plan.Action, plan.Tools = agentOf(sampled)
+		out = append(out, mapPart{plan: plan, cases: sampled})
 	}
 	return out, allParts, notes, leftOut, nil
 }

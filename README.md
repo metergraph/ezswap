@@ -5,14 +5,43 @@
 [![Go](https://img.shields.io/github/go-mod/go-version/metergraph/ezswap)](https://github.com/metergraph/ezswap/blob/main/go.mod)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/metergraph/ezswap/blob/main/LICENSE)
 
-**Find out which of your app's LLM calls can move to a cheaper model, from
-your own production traffic.**
+**Find out whether your app or agent can move to a cheaper model, from its
+own traffic.**
 
-ezswap takes the model calls your app already makes, replays them on the
-models you are considering, and shows for each place in your app how many
-answers change. It sets that against how many change when production's own
-model is simply run again, so a part is flagged only when a new model
-changes more than chance does.
+ezswap works in two steps, and you can stop after the first.
+
+1. **Record, then replay.** Point your app at ezswap, use it, and quit. It
+   writes a trace file. From that file alone, ezswap replays each call on
+   the models you are considering and shows, for every call site and every
+   step of an agent, how often the answer or the decision changes.
+2. **Rerun your agent.** Give ezswap the command that runs your agent and it
+   runs it again on each model. Now each model takes its own path, so you
+   see whether a task ended in the same state, and the turns, tokens, cost
+   and time it took.
+
+Both are read against your current model run a second time, so a
+difference counts only when it is more than that model differs from
+itself. Each ends in a sentence per model: it behaves like the model you
+use, it does on some parts, or it is not a like-for-like swap. The
+sentences describe. Whether to switch is your call.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/metergraph/ezswap/main/docs/images/rerun-dark.png">
+  <img alt="A rerun of a support agent recorded on Claude Sonnet 5.5. Each of 48 tasks is a line that leaves the recorded path at the turn a model called other tools. Sonnet run again ends 46 tasks in the same state, Claude Haiku 5.5 ends 36, GPT-5.4 nano 22 and GPT-5.4 mini 27. On nano, 6 tasks stay on the path, 16 leave it and end the same, and 26 end differently. Below, a chart of tasks that ended the same against cost saved: only Haiku reaches the target box." src="https://raw.githubusercontent.com/metergraph/ezswap/main/docs/images/rerun-light.png">
+</picture>
+
+<sub>A synthetic support agent with six tools, recorded on Claude Sonnet 5.5
+and run again on three cheaper models. Each line is a task. On GPT-5.4 nano
+most tasks leave the recorded path at the first turn; 16 of them still end
+in the same state and 26 do not, where Sonnet run a second time ends 46 of
+48 the same. The chart below puts each model at the tasks that ended the
+same against the cost it saves: all three save over 85%, and only Haiku
+reaches the box for "at least half the cost saved and three quarters of
+tasks the same". The rest of the page shows what a task takes, how the
+runs end, and each task turn by turn.</sub>
+
+The same recording, replayed call by call without running the app, gives
+the map of each call site:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/metergraph/ezswap/main/docs/images/map-dark.png">
@@ -28,17 +57,25 @@ again.</sub>
 
 ## Features
 
-- **A map of your app, part by part.** Each place that calls a model is
-  compared on its own: classification can move to a small model while refund
-  decisions stay where they are.
+- **An agent's whole trajectory.** `rerun` runs your agent on each model
+  and compares every task: the same end state or not, and turns, tokens,
+  cost and time. A model that is cheaper per call and takes more turns
+  shows up as exactly that.
+- **A map of your app, part by part.** Each place that calls a model, and
+  each step of an agent, is compared on its own: classification can move to
+  a small model while refund decisions stay where they are.
 - **A noise floor, not a guess.** Production's model is replayed twice, so
   every figure is read against how much production disagrees with itself.
   Labels come from a paired sign test, not a threshold you tune.
 - **JSON fields and free text.** Structured answers are compared field by
   field. Free-text replies can be compared by meaning with a judge model
   (`--judge`), asked in both orders.
-- **Priced before it spends.** Every run is estimated first, asks before
-  spending, reserves each call's maximum cost and stops at your budget.
+- **A verdict you can act on.** Every view ends in one sentence per model,
+  naming where it differs. It says "behaves like" and "differs", never
+  better or worse.
+- **Priced before it spends.** Every replay is estimated first, asks before
+  spending, reserves each call's maximum cost and stops at your budget. A
+  rerun shows the command it will run and where the calls go, and asks.
 - **Bring your traces, or record them.** Reads ezswap JSONL, raw provider
   logs (including Helicone and LiteLLM), Langfuse exports and OpenTelemetry
   GenAI spans. `record` captures new ones through a local proxy.
@@ -72,17 +109,54 @@ Prebuilt archives for macOS, Linux and Windows (amd64 and arm64) are on the
 
 ## Quick start
 
-On a terminal, `ezswap` with no command walks you through three steps:
-Record your app's calls, Analyze them (the call sites found, the models to
-try and the price), and Map where answers change. The same steps as
-commands:
+On a terminal, `ezswap` with no command walks you through it: Record your
+app's calls, then either Rerun your agent on other models or Analyze the
+recording (the call sites found, the models to try and the price) and Map
+where answers change. The same steps as commands:
 
 ```sh
 ezswap demo --map    # a bundled map: no keys, no network
-ezswap record        # capture your app's calls, see "Map your own app"
+ezswap record        # capture your app's calls, then press q
+
+# An agent you can run from a command: each model's own path.
+ezswap rerun --models openai/gpt-5-mini --effects issue_refund,escalate -- python agent.py
+
+# Any app, from the recording alone: where answers and decisions change.
 ezswap estimate ezswap-out/traces.jsonl --map --models openai/gpt-5-mini
 ezswap map ezswap-out/traces.jsonl --models openai/gpt-5-mini --html map.html
 ```
+
+## Run your agent on another model
+
+An agent takes its own path on each model, so the question is where it ends
+up and what it took to get there. `rerun` runs your agent again, once per
+model, and compares every task.
+
+1. **Send your agent's model calls through the recorder.** Set its base URL
+   to `http://127.0.0.1:8787/v1`, and send one `X-Ezswap-Trace` header value
+   per task so tasks can be matched.
+2. **Record a run on the model you use now.**
+
+   ```sh
+   ezswap record --upstream https://api.openai.com   # then run your agent, then q
+   ```
+
+3. **Run it again on the models you are considering.** `--effects` names the
+   tools that change something.
+
+   ```sh
+   ezswap rerun --models openai/gpt-5-mini,anthropic/claude-haiku-5.5 \
+     --effects issue_refund,escalate -- python agent.py
+   ```
+
+4. **Read the result.** One row per model: the tasks that ended in the same
+   state as the recording, and the turns, tokens, cost and time per task.
+   Open a task to see each model's own path.
+
+Your agent's tools run for real on every pass, so point it at a test
+environment. If they cannot be run again, `map` replays each recorded turn
+on its own and runs no tool. See
+[Rerun](https://github.com/metergraph/ezswap/blob/main/docs/rerun.md).
 
 ## Reading the map
 
@@ -330,8 +404,10 @@ lists every boundary ezswap keeps.
 ## Documentation
 
 - [The sensitivity map](https://github.com/metergraph/ezswap/blob/main/docs/sensitivity-map.md): parts, what is compared, the label's rule and its limits.
+- [Rerun](https://github.com/metergraph/ezswap/blob/main/docs/rerun.md): running an agent again on other models, end states, and its limits.
 - [Recording](https://github.com/metergraph/ezswap/blob/main/docs/record.md): the local proxy, SDK settings, what is written and its limits.
 - [Command line](https://github.com/metergraph/ezswap/blob/main/docs/cli.md): commands, options, endpoints, spend and exit codes.
+- [Agent skill](https://github.com/metergraph/ezswap/blob/main/skills/ezswap/SKILL.md): instructions for a coding agent. Copy `skills/ezswap` into your agent's skills folder (for Claude Code, `.claude/skills/` in a project or `~/.claude/skills/`) and ask it how to use ezswap, or to run it for you.
 - [Trace formats](https://github.com/metergraph/ezswap/blob/main/docs/trace-format.md): what each input format must carry, and how parts are named.
 - [The noise floor](https://github.com/metergraph/ezswap/blob/main/docs/noise-floor.md): what it measures in the whole-file report and how to read it.
 

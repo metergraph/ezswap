@@ -15,7 +15,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/metergraph/ezswap/internal/adapters"
 	"github.com/metergraph/ezswap/internal/flow"
 	"github.com/metergraph/ezswap/internal/judge"
 	"github.com/metergraph/ezswap/internal/parts"
@@ -132,15 +134,23 @@ func (s *session) guided() (outcome, error) {
 	o := s.flowOptions()
 	traces := filepath.Join("ezswap-out", "traces.jsonl")
 	runFile := filepath.Join("ezswap-out", "run.json")
-	open := flow.Item{Title: "Open a finished map", Detail: "Step 3. Explore a run.json that an earlier map wrote.", Prompt: "Run file:", Value: runFile}
-	if !exists(filepath.Join(s.io.Cwd, runFile)) {
-		open.Value = ""
+	open := flow.Item{Title: "Open a result", Detail: "A run.json or rerun.json made earlier.", Prompt: "Run file:", Value: ""}
+	// Offer the result made last: the map's, or the rerun's.
+	var newest time.Time
+	for _, name := range []string{runFile, filepath.Join("ezswap-out", "rerun.json")} {
+		if info, err := os.Stat(filepath.Join(s.io.Cwd, name)); err == nil && !info.IsDir() && (open.Value == "" || info.ModTime().After(newest)) {
+			open.Value, newest = name, info.ModTime()
+		}
 	}
-	start := flow.NewMenu("", "Where would you like to start?", []string{
-		"ezswap works in three steps. Record the model calls your app makes. Analyze them: the call sites found, the models to try and the price. Map where answers change on those models, beyond what production's own model changes when it is replayed twice.",
-	}, []flow.Item{
-		{Title: "Record my app's model calls", Detail: "Step 1. Run a local proxy your app sends its calls through."},
-		{Title: "Analyze a trace file", Detail: "Step 2. A file record wrote, or Langfuse, OpenTelemetry or raw provider logs.", Prompt: "Trace file:", Value: traces},
+	// The command a rerun runs, when the settings file names one.
+	peek := s.quiet(s.v.clone())
+	peek.io.Cwd = s.io.Cwd
+	_, _, _ = peek.applyConfig("rerun")
+	agentCommand, _ := peek.v.str("command")
+	start := flow.NewMenu("", "", nil, []flow.Item{
+		{Title: "Record", Detail: "Run your app through a local proxy that copies each model call."},
+		{Title: "Rerun", Detail: "Run your agent again on other models and compare every task.", Prompt: "Command that runs your agent:", Value: agentCommand},
+		{Title: "Analyze", Detail: "Replay recorded calls on other models, without running your app.", Prompt: "Trace file:", Value: traces},
 		open,
 	})
 	if quit, err := s.askTelemetry(o); err != nil || quit {
@@ -150,7 +160,7 @@ func (s *session) guided() (outcome, error) {
 	if err != nil || chosen.Cancel {
 		return done, err
 	}
-	s.event.Start = []string{"record", "analyze", "open"}[min(chosen.Chosen, 2)]
+	s.event.Start = []string{"record", "rerun", "analyze", "open"}[min(chosen.Chosen, 3)]
 	file := ""
 	switch chosen.Chosen {
 	case 0:
@@ -159,8 +169,28 @@ func (s *session) guided() (outcome, error) {
 			return done, err
 		}
 		file = recorded
+		// What to do with the recording: run the agent again on other
+		// models, or replay the recorded calls without running anything.
+		next, err := flow.RunMenu(flow.NewMenu("", "", nil, []flow.Item{
+			{Title: "Rerun", Detail: "Run your agent again on other models and compare every task.", Prompt: "Command that runs your agent:", Value: agentCommand},
+			{Title: "Analyze", Detail: "Replay the recorded calls on other models, without running your app."},
+		}), o)
+		if err != nil || next.Cancel {
+			return done, err
+		}
+		if next.Chosen == 0 {
+			return s.guidedRerun(strings.TrimSpace(next.Value), o)
+		}
 	case 1:
+		return s.guidedRerun(strings.TrimSpace(chosen.Value), o)
+	case 2:
 		file = strings.TrimSpace(chosen.Value)
+		// A result given where a trace file is asked for is opened: it is
+		// what was meant.
+		if readRerunFile(file) != nil {
+			s.step = stepMap
+			return s.guidedOpen(file)
+		}
 	default:
 		s.step = stepMap
 		return s.guidedOpen(strings.TrimSpace(chosen.Value))
@@ -168,20 +198,89 @@ func (s *session) guided() (outcome, error) {
 	return s.guidedPlan(file, o)
 }
 
+// guidedRerun runs the agent's command again on other models. The settings
+// file's models and upstream are used when it names them; else the models
+// are the ones suggested for reducing cost, and the upstream is asked for.
+func (s *session) guidedRerun(command string, o flow.Options) (outcome, error) {
+	done := outcome{ExitOK, object{{"command", "guided"}}}
+	if command == "" {
+		return outcome{}, usagef("Rerun needs the command that runs your agent.")
+	}
+	if err := s.rerunSettings(); err != nil {
+		return outcome{}, err
+	}
+	// The command was on screen and accepted or typed by hand.
+	delete(s.fromSettings, "command")
+	s.v.strings["command"] = command
+	if _, given := s.v.str("upstream"); !given && s.recordedUpstream != "" {
+		// The provider just recorded from.
+		s.v.strings["upstream"] = s.recordedUpstream
+	}
+	if _, given := s.v.str("upstream"); !given {
+		menu, err := flow.RunMenu(flow.NewMenu("rerun", "Where does your agent send model calls?", nil, upstreams), o)
+		if err != nil || menu.Cancel {
+			return done, err
+		}
+		s.v.strings["upstream"] = strings.TrimSpace(menu.Value)
+	}
+	if models, _ := s.v.str("models"); strings.TrimSpace(models) == "" {
+		suggested := s.suggestedModels()
+		if len(suggested) == 0 {
+			return outcome{}, usagef("Name the models to rerun on: add models to ezswap.yaml, or use ezswap rerun --models LIST -- COMMAND.")
+		}
+		s.v.strings["models"] = strings.Join(suggested, ",")
+	}
+	s.step = "rerun"
+	return s.rerun(nil)
+}
+
+// suggestedModels is the cheaper models suggested for the model in the
+// recording, or nil when there is no recording to read one from.
+func (s *session) suggestedModels() []string {
+	out, given := s.v.str("out")
+	if !given {
+		out = "ezswap-out"
+	}
+	calls, err := adapters.ReadTraces(filepath.Join(s.io.Cwd, out, "traces.jsonl"), adapters.ReadTracesOptions{})
+	if err != nil {
+		return nil
+	}
+	prices, err := pricing.LoadPricing(pricing.LoadPricingOptions{Now: s.io.Now})
+	if err != nil {
+		return nil
+	}
+	var prepared []types.Case
+	for _, call := range calls {
+		prepared = append(prepared, types.Case{Model: call.Model, Provider: call.Provider})
+	}
+	for _, objective := range objectives(recommend.Bundled(), productionModel(prepared, prices), prices) {
+		if len(objective.Models) > 0 {
+			return objective.Models
+		}
+	}
+	return nil
+}
+
 // guidedRecord asks for the upstream and records, fresh, until the person
 // stops it. It returns the trace file, or "" when nothing was recorded.
 func (s *session) guidedRecord(o flow.Options) (string, error) {
-	menu, err := flow.RunMenu(flow.NewMenu(stepRecord, "Record: where does your app send its model calls?", []string{
-		"ezswap forwards each call there unchanged and writes a copy to ezswap-out/traces.jsonl. Your app's key passes through and is never written. A previous recording is kept beside the new one.",
+	menu, err := flow.RunMenu(flow.NewMenu(stepRecord, "Where does your app send model calls?", []string{
+		"Calls are forwarded unchanged and copied to ezswap-out/traces.jsonl. API keys are never written.",
 	}, upstreams), o)
 	if err != nil || menu.Cancel {
 		return "", err
 	}
 	upstream := strings.TrimSpace(menu.Value)
+	s.recordedUpstream = upstream
 	s.v.strings["upstream"] = upstream
 	s.v.bools["fresh"] = true
 	s.step = stepRecord
-	if _, err := s.record(); err != nil {
+	_, err = s.record()
+	// These are record's options. Left set, the map that follows refuses
+	// them and the workflow ends at "run".
+	delete(s.v.strings, "upstream")
+	delete(s.v.bools, "fresh")
+	if err != nil {
 		return "", err
 	}
 	out, _ := s.v.str("out")
@@ -199,6 +298,9 @@ func (s *session) guidedRecord(o flow.Options) (string, error) {
 // guidedOpen opens a finished run: the map explorer for a map, the run
 // explorer for a whole-file run.
 func (s *session) guidedOpen(path string) (outcome, error) {
+	if t := readRerunFile(path); t != nil {
+		return s.reportRerun(t, path)
+	}
 	r, err := readRunFile(path)
 	if err != nil {
 		return outcome{}, err
@@ -272,7 +374,24 @@ func (s *session) guidedPlan(file string, o flow.Options) (outcome, error) {
 	var rows []flow.PartRow
 	var all []string
 	for _, part := range setup.plan.Parts {
-		rows = append(rows, flow.PartRow{Name: part.Name, Source: part.Source, Cases: part.Available, Compared: comparedText(part, true), FreeText: part.Reason == parts.ReasonFreeText})
+		row := flow.PartRow{
+			Name: part.Name, Source: part.Source, Cases: part.Available, Compared: comparedText(part, true),
+			FreeText: part.Reason == parts.ReasonFreeText, TooFew: part.Reason == parts.ReasonTooFew,
+			Agent: part.Agent, Action: part.Action, Tools: part.Tools,
+		}
+		if part.Agent != "" && part.Reason == "" {
+			// The tool choice first, then this step's own arguments by
+			// their bare names.
+			for _, path := range part.Paths {
+				switch name := report.ShortPath(path); {
+				case path == "$.tool":
+					row.Fields = append([]string{"tool choice"}, row.Fields...)
+				default:
+					row.Fields = append(row.Fields, strings.TrimPrefix(name, part.Action+"."))
+				}
+			}
+		}
+		rows = append(rows, row)
 		all = append(all, part.Name)
 	}
 	if len(rows) == 0 {

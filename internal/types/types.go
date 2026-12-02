@@ -146,7 +146,40 @@ type Case struct {
 	// "fp1:...") and the name it had when the run was made.
 	PartKey  string `json:"partKey,omitempty"`
 	PartName string `json:"partName,omitempty"`
+	// Set when the case is one step of an agent loop: the request offered
+	// tools the model was free to call, or its conversation holds earlier
+	// tool calls and their results. Nil for every other case.
+	Step *AgentStep `json:"step,omitempty"`
 }
+
+// AgentStep is what a replay of one agent step sends beyond the system
+// prompt, and what production did next. The replay sends the conversation as
+// it was recorded, tool results included, and offers the same tools: no tool
+// is run again. What is compared is the next action: the tool the model
+// calls and its arguments, or the text it answers with.
+type AgentStep struct {
+	// The conversation after the system prompt, as OpenAI chat messages:
+	// user and assistant turns, assistant tool calls and tool results, in
+	// the recorded order.
+	Messages json.RawMessage `json:"messages"`
+	// The tools production offered, as OpenAI chat function tools.
+	Tools json.RawMessage `json:"tools"`
+	// "auto", "required", "none", or a forced function as OpenAI chat
+	// spells it. Raw JSON.
+	ToolChoice json.RawMessage `json:"toolChoice"`
+	// Names of the offered tools, in the order offered.
+	ToolNames []string `json:"toolNames"`
+	// What production did next: the first tool it called, or AnswerAction
+	// when it answered in text.
+	Action string `json:"action"`
+	// Set by a map plan: which turn of its run this step is, counting from
+	// 1, and how many turns the run recorded. Zero when not known.
+	Turn int `json:"turn,omitempty"`
+	Of   int `json:"of,omitempty"`
+}
+
+// AnswerAction is an agent step's Action when the model answered in text.
+const AnswerAction = "answer"
 
 type CaseOutput struct {
 	Output       *string  `json:"output"`
@@ -174,6 +207,9 @@ type ReplayCall struct {
 	ReasoningEffort *string         `json:"reasoningEffort"`
 	ResponseFormat  json.RawMessage `json:"responseFormat"`
 	ForcedTool      *ForcedTool     `json:"forcedTool"`
+	// An agent step: Messages is then unused, and the step's conversation
+	// and tools are sent.
+	Step *AgentStep `json:"step,omitempty"`
 }
 
 type ReplayFlag string

@@ -20,6 +20,7 @@ Usage
   ezswap estimate <traces> --models LIST [--map] [options]
   ezswap map <traces> --models LIST [options]
   ezswap run <traces> --models LIST [options]
+  ezswap rerun --models LIST [--effects LIST] [--judge] -- COMMAND
   ezswap report <run.json> [--no-interactive] [--explain]
   ezswap judge <run.json>
   ezswap telemetry [on|off]
@@ -36,12 +37,19 @@ Commands
              With --map, list the parts of the app and price a map.
   map        Replay a sample of every part of the app and print which parts
              change beyond what a rerun of production's own model does.
+  rerun      Run your agent again through the recorder, once per model, and
+             compare every task: whether it ended in the same state, and the
+             turns, tokens, cost and time it took. The agent's tools run for
+             real on every pass. --effects names the tools that change
+             something; a task ends in the same state when the same calls
+             were made to them. Writes <out>/rerun.json and rerun.html.
   run        Estimate, confirm, replay, write run.json and print the report.
   report     Explore a run.json in the terminal: tabs for fields, the noise
              floor and every call. Prints the report when not interactive.
              Prints the map for a run that map made.
   judge      Judge the free-text parts of a map run (see --judge), write the
-             verdicts into run.json and print the map.
+             verdicts into run.json and print the map. For a rerun.json,
+             judge each task's final answer against the recording's.
   telemetry  Say whether anonymous usage reporting is on, or turn it on or
              off. It is off until you turn it on.
 
@@ -64,7 +72,21 @@ The map (map, estimate --map)
                            a judge model (typesafe-ai/jev, through the AI
                            Gateway; needs AI_GATEWAY_API_KEY). Each request
                            and its replies are sent to it. About a cent per
-                           200 pairs.
+                           200 pairs. rerun: compare each task's final
+                           answer with the recording's, the same way.
+  --judge-question TEXT    map, rerun, judge: when two replies count as the
+                           same. strict: the same facts, commitments and
+                           next steps (the default for map). outcome: the
+                           same actions, decisions and findings, whatever
+                           is offered next (the default for rerun). Or a
+                           sentence of your own. Changing it judges again.
+  --close-percent N        rerun, report: a model that ends more tasks
+                           differently than a second run of the recorded
+                           model is still called close when that is at most
+                           N percent of its tasks. Default 25; 0 for never.
+  --min-saving-percent N   rerun, report: the least a model must save per
+                           task, against the recording's cost, to sit in
+                           the chart's target box. Default 50.
   Names are kept in ezswap-parts.json beside the trace file. Edit a name
   there to rename a part; give two parts one name to merge them.
 

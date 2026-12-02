@@ -5,6 +5,7 @@
 package mapview
 
 import (
+	"encoding/json"
 	"strings"
 
 	"github.com/metergraph/ezswap/internal/report"
@@ -47,6 +48,8 @@ type Data struct {
 	ASCII bool
 	// The guided workflow's step, shown after the title, or "".
 	Step string
+	// The agents' runs turn by turn, or nil when the map holds none.
+	Runs *report.AgentRuns
 }
 
 // Options say what NewData shows.
@@ -60,6 +63,11 @@ type Options struct {
 // NewData is the explorer's data for a map run.
 func NewData(run *types.RunFile, m *report.Map, o Options) *Data {
 	d := &Data{Map: m, Parts: report.SummaryParts(m), Cases: map[string][]*Case{}, HTMLPath: o.HTMLPath, Name: o.Name, ASCII: o.ASCII, Step: o.Step}
+	if runs := report.BuildRuns(run); runs != nil && len(runs.Runs) > 0 {
+		if models, _ := report.SummarizeRuns(runs, false); len(models) > 0 {
+			d.Runs = runs
+		}
+	}
 	partOf := map[string]string{}
 	for _, part := range m.Parts {
 		for _, key := range part.Keys {
@@ -136,11 +144,52 @@ func requestText(kase types.Case) string {
 	if kase.System != nil && strings.TrimSpace(*kase.System) != "" {
 		b.WriteString("[system]\n" + *kase.System + "\n\n")
 	}
+	if kase.Step != nil {
+		b.WriteString(stepText(kase.Step))
+		return b.String()
+	}
 	for i, m := range kase.Messages {
 		if i > 0 {
 			b.WriteString("\n\n")
 		}
 		b.WriteString("[" + m.Role + "]\n" + m.Content)
+	}
+	return b.String()
+}
+
+// stepText is an agent step's conversation: each turn, the tools the model
+// called and what they returned, then the tools on offer.
+func stepText(step *types.AgentStep) string {
+	var messages []struct {
+		Role      string  `json:"role"`
+		Content   *string `json:"content"`
+		ToolCalls []struct {
+			Function struct {
+				Name      string `json:"name"`
+				Arguments string `json:"arguments"`
+			} `json:"function"`
+		} `json:"tool_calls"`
+	}
+	_ = json.Unmarshal(step.Messages, &messages)
+	var b strings.Builder
+	for i, m := range messages {
+		if i > 0 {
+			b.WriteString("\n\n")
+		}
+		label := m.Role
+		if m.Role == "tool" {
+			label = "tool result"
+		}
+		b.WriteString("[" + label + "]")
+		if m.Content != nil && *m.Content != "" {
+			b.WriteString("\n" + *m.Content)
+		}
+		for _, call := range m.ToolCalls {
+			b.WriteString("\ncalls " + call.Function.Name + " " + call.Function.Arguments)
+		}
+	}
+	if len(step.ToolNames) > 0 {
+		b.WriteString("\n\n[tools offered]\n" + strings.Join(step.ToolNames, ", "))
 	}
 	return b.String()
 }

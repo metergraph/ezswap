@@ -981,3 +981,44 @@ func TestWholeReplyReadEarlyIsRecorded(t *testing.T) {
 		t.Errorf("summary: %+v", summary)
 	}
 }
+
+func TestModelOverrideRewritesTheRequestAndTheTrace(t *testing.T) {
+	var seen string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var request struct {
+			Model string `json:"model"`
+		}
+		json.Unmarshal(body, &request)
+		seen = request.Model
+		if got := r.Header.Get("Content-Length"); got != strconv.Itoa(len(body)) {
+			t.Errorf("Content-Length %s for a body of %d bytes", got, len(body))
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"hi"},"finish_reason":"stop"}]}`)
+	}))
+	defer upstream.Close()
+	for body, want := range map[string]string{
+		`{"model":"big","messages":[{"role":"user","content":"Hello"}]}`: "small",
+		// No model to replace: the request goes as it is.
+		`{"messages":[{"role":"user","content":"Hello"}]}`: "",
+	} {
+		r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1"+chatPath, strings.NewReader(body))
+		rewriteModel(r, "small")
+		sent, _ := io.ReadAll(r.Body)
+		response, err := http.Post(upstream.URL+chatPath, "application/json", bytes.NewReader(sent))
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if seen != want {
+			t.Errorf("%s: the upstream saw model %q, want %q", body, seen, want)
+		}
+		if want == "" && string(sent) != body {
+			t.Errorf("a body with no model was changed: %s", sent)
+		}
+		if want != "" && r.ContentLength != int64(len(sent)) {
+			t.Errorf("content length %d for %d bytes", r.ContentLength, len(sent))
+		}
+	}
+}

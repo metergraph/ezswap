@@ -13,6 +13,9 @@ const (
 	ViewGrid = iota
 	ViewCell
 	ViewCase
+	// An agent's screens: every model across the runs, and one run.
+	ViewAgent
+	ViewRun
 )
 
 // Key is a key as the reducer reads it: "up", "enter", "q", ...
@@ -32,6 +35,12 @@ type State struct {
 	Scroll int
 	Help   bool
 	Quit   bool
+	// The agent screens: the chosen model (an index into the models, best
+	// first), the run shown, and whether an answer a judge called
+	// different counts as a different decision.
+	Model     int
+	Run       int
+	CountText bool
 	// Set when o asks for the HTML page; the program opens it and clears it.
 	OpenPage bool
 	Columns  int
@@ -42,6 +51,10 @@ type State struct {
 // selected when there is one.
 func NewState(d *Data, columns, rows int) State {
 	s := State{Data: d, Columns: max(1, columns), Rows: max(1, rows)}
+	if d.Runs != nil {
+		// An agent opens on its models; the grid is one key away.
+		s.View = ViewAgent
+	}
 	for ti := range d.Map.Treatments {
 		for pi, part := range d.Parts {
 			if part.Treatments[ti].Result == report.ResultBeyondNoise {
@@ -139,6 +152,10 @@ func Reduce(s State, key Key) State {
 		return s
 	}
 	switch s.View {
+	case ViewAgent:
+		return reduceAgent(s, key)
+	case ViewRun:
+		return reduceRun(s, key)
 	case ViewGrid:
 		return reduceGrid(s, key)
 	case ViewCell:
@@ -151,8 +168,19 @@ func Reduce(s State, key Key) State {
 func reduceGrid(s State, key Key) State {
 	rows, cols := len(s.Data.Map.Treatments), len(s.Data.Parts)
 	switch key {
-	case "q", "escape":
+	case "q":
 		s.Quit = true
+	case "escape":
+		// From an agent's grid, back to its models.
+		if s.Data.Runs != nil {
+			s.View = ViewAgent
+		} else {
+			s.Quit = true
+		}
+	case "g":
+		if s.Data.Runs != nil {
+			s.View = ViewAgent
+		}
 	case "up", "k":
 		s.Row = max(0, s.Row-1)
 	case "down", "j":

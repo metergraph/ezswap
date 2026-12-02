@@ -32,10 +32,7 @@ const (
 	// DefaultURL is the AI Gateway, which serves decision models.
 	DefaultURL = "https://ai-gateway.vercel.sh/v1"
 	// KeyEnv holds the AI Gateway key.
-	KeyEnv = "AI_GATEWAY_API_KEY"
-	// Question is what the judge is asked, as run.json records it.
-	Question = "Do the two replies give the customer the same facts, commitments and next steps? Wording, tone, greetings, sign-offs and length do not matter."
-
+	KeyEnv        = "AI_GATEWAY_API_KEY"
 	decisionsPath = "/decisions"
 	// Each text is cut to this many characters so a pair fits the judge's
 	// context (32k tokens) with room to spare.
@@ -45,11 +42,75 @@ const (
 	retries    = 3
 	sameValue  = "L1"
 	diffValue  = "L2"
-	sameText   = "The two replies give the customer the same facts, commitments and next steps."
-	diffText   = "The two replies differ in a fact, a commitment, a promised action, or what the customer is asked to do."
-	styleText  = "Wording, tone, greetings, sign-offs and length do not matter."
 	concurrent = 8
 )
+
+// Standard is what the judge is asked: when two replies count as the same.
+type Standard struct {
+	// "strict", "outcome", or "custom" for a question the user wrote.
+	Name string
+	// The question in a sentence, as the result file records it.
+	Question string
+	// The two choices the judge picks between, and what it is told to
+	// ignore.
+	same, different, ignore string
+}
+
+// Strict asks for the same facts, commitments and next steps. It is the
+// standard for a map's free-text parts, where a reply is the whole output.
+var Strict = Standard{
+	Name:      "strict",
+	Question:  "Do the two replies give the customer the same facts, commitments and next steps? Wording, tone, greetings, sign-offs and length do not matter.",
+	same:      "The two replies give the customer the same facts, commitments and next steps.",
+	different: "The two replies differ in a fact, a commitment, a promised action, or what the customer is asked to do.",
+	ignore:    "Wording, tone, greetings, sign-offs and length do not matter.",
+}
+
+// Outcome asks only whether the replies report the same outcome. It is the
+// standard for an agent's final answer, which closes with offers and
+// suggestions that vary from run to run of one model.
+var Outcome = Standard{
+	Name:      "outcome",
+	Question:  "Do the two replies tell the user the same outcome: what was done, what was decided and what was found? Offers of more help, suggested next steps, wording, tone and length do not matter.",
+	same:      "The two replies report the same actions taken, the same decisions and the same findings.",
+	different: "The two replies differ in an action taken, a decision, or a fact the user would act on.",
+	ignore:    "Offers of more help, suggested or optional next steps, how much detail is given, wording, tone, greetings, sign-offs and length do not matter.",
+}
+
+// Question is the strict standard's question, the one a map records.
+var Question = Strict.Question
+
+// StandardFor is the standard a setting names: "" is the fallback, "strict"
+// and "outcome" are the built-in ones, and any other text is the user's own
+// description of when two replies count as the same.
+func StandardFor(setting string, fallback Standard) Standard {
+	text := strings.TrimSpace(setting)
+	switch strings.ToLower(text) {
+	case "":
+		return fallback
+	case Strict.Name:
+		return Strict
+	case Outcome.Name:
+		return Outcome
+	}
+	return Standard{
+		Name: "custom", Question: text,
+		same:      "By this standard the two replies are the same: " + text,
+		different: "By this standard the two replies differ: " + text,
+		ignore:    "Judge only by this standard: " + text,
+	}
+}
+
+func (s Standard) questions() []question {
+	if s.Question == "" {
+		s = Strict
+	}
+	return []question{{
+		Type: "choice", Name: "same",
+		Instructions: "Compare Reply 1 and Reply 2 as answers to the request. " + s.ignore,
+		Choices:      []choice{{sameValue, s.same}, {diffValue, s.different}},
+	}}
+}
 
 // Pair is two replies to one request.
 type Pair struct {
@@ -78,6 +139,8 @@ type Options struct {
 	// Default DefaultModel.
 	Model  string
 	APIKey string
+	// What counts as the same. The zero value is Strict.
+	Standard Standard
 	// Nil: a client with a 60 second timeout.
 	Client *http.Client
 	// Calls in flight at once. Default 8.
@@ -176,12 +239,6 @@ type choice struct {
 	Description string `json:"description"`
 }
 
-var questions = []question{{
-	Type: "choice", Name: "same",
-	Instructions: "Compare Reply 1 and Reply 2 as answers to the request. " + styleText,
-	Choices:      []choice{{sameValue, sameText}, {diffValue, diffText}},
-}}
-
 type answer struct {
 	Answers []struct {
 		Type          string `json:"type"`
@@ -213,7 +270,7 @@ func ask(ctx context.Context, text string, options Options) (float64, float64, e
 		client = &http.Client{Timeout: timeout}
 	}
 	body, _ := json.Marshal(map[string]any{
-		"model": model, "input": text, "questions": questions,
+		"model": model, "input": text, "questions": options.Standard.questions(),
 		"providerOptions": map[string]any{"gateway": map[string]any{"zeroDataRetention": true}},
 	})
 	var lastErr error

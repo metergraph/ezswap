@@ -37,7 +37,7 @@ func TestPlanStartsOnTheModels(t *testing.T) {
 		t.Fatalf("%+v ready %v", p.Choice, p.Ready())
 	}
 	frame := strings.Join(PlanFrame(p, term.PlainPaint(), false), "\n")
-	for _, want := range []string{"step 2 of 3", "Analyze", "PARTS", "route-ticket", "48 cases, 2 fields", "MODELS TO TRY", "anthropic/claude-haiku-5.5", "Endpoint", "vercel", "Cases per part", "40", "Judge free text", "Run the map", "400 calls. Expected $0.44, at most $0.92. Budget $5.00."} {
+	for _, want := range []string{"step 2 of 3", "Analyze", "PARTS", "route-ticket", "40 of 48 cases", "2 fields", "MODELS TO TRY", "anthropic/claude-haiku-5.5", "Endpoint", "vercel", "Cases per part", "40", "Judge free text", "Run the map", "400 calls. Expected $0.44, at most $0.92. Budget $5.00."} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("frame lacks %q:\n%s", want, frame)
 		}
@@ -285,5 +285,22 @@ func TestPlanWithoutObjectivesHasNoObjectiveRow(t *testing.T) {
 	}
 	if strings.Contains(strings.Join(PlanFrame(p, term.PlainPaint(), true), "\n"), "OBJECTIVE") {
 		t.Errorf("OBJECTIVE shown without objectives")
+	}
+}
+
+func TestMenuWrapsAValueTooLongForTheLine(t *testing.T) {
+	long := "uv run --quiet --no-project --with openai python agent.py --base-url http://127.0.0.1:8787/v1 --model anthropic/claude-sonnet-5.5 --workers 6"
+	m := NewMenu("", "Start", nil, []Item{{Title: "Rerun", Prompt: "Command that runs your agent:", Value: long}})
+	m.Width = 80
+	m = ReduceMenu(m, "enter")
+	text := strings.Join(MenuFrame(m, term.PlainPaint(), false), "\n")
+	if strings.Contains(text, "…") || !strings.Contains(text, "--workers 6") || !strings.Contains(text, "anthropic/claude-sonnet-5.5") {
+		t.Errorf("the command is cut off:\n%s", text)
+	}
+	// A short value stays on the prompt's line.
+	short := NewMenu("", "Start", nil, []Item{{Title: "Open", Prompt: "Run file:", Value: "run.json"}})
+	short.Width = 80
+	if text := strings.Join(MenuFrame(ReduceMenu(short, "enter"), term.PlainPaint(), false), "\n"); !strings.Contains(text, "Run file: run.json") {
+		t.Errorf("a short value moved:\n%s", text)
 	}
 }
