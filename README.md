@@ -8,22 +8,31 @@
 **Find out whether your app or agent can move to a cheaper model, from its
 own traffic.**
 
+```sh
+brew install metergraph/tap/ezswap
+ezswap demo --map    # a bundled example: no keys, no network
+```
+
+No Homebrew? There are [other ways to install](#install).
+
 ezswap works in two steps, and you can stop after the first.
 
-1. **Record, then replay.** Point your app at ezswap, use it, and quit. It
-   writes a trace file. From that file alone, ezswap replays each call on
-   the models you are considering and shows, for every call site and every
-   step of an agent, how often the answer or the decision changes.
+1. **Replay your calls.** Start from a trace file. If you already export
+   traces from Langfuse, OpenTelemetry, Helicone or LiteLLM, use that file
+   as it is. If you don't, point your app at `ezswap record`, use the app,
+   and quit. ezswap replays each call on the models you are considering and
+   shows, for every call site and every step of an agent, how often the
+   answer or the decision changes.
 2. **Rerun your agent.** Give ezswap the command that runs your agent and it
-   runs it again on each model. Now each model takes its own path, so you
+   runs it again on each model. Each model now takes its own path, so you
    see whether a task ended in the same state, and the turns, tokens, cost
    and time it took.
 
-Both are read against your current model run a second time, so a
-difference counts only when it is more than that model differs from
-itself. Each ends in a sentence per model: it behaves like the model you
-use, it does on some parts, or it is not a like-for-like swap. The
-sentences describe. Whether to switch is your call.
+Both are read against your current model run a second time. A difference
+counts only when it is more than that model differs from itself. Each ends
+in a sentence per model, which says it behaves like the model you use, it
+does on some parts, or it is not a like-for-like swap. The sentences
+describe. Whether to switch is your call.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/metergraph/ezswap/main/docs/images/rerun-dark.png">
@@ -57,33 +66,33 @@ again.</sub>
 
 ## Features
 
-- **An agent's whole trajectory.** `rerun` runs your agent on each model
-  and compares every task: the same end state or not, and turns, tokens,
-  cost and time. A model that is cheaper per call and takes more turns
-  shows up as exactly that.
-- **A map of your app, part by part.** Each place that calls a model, and
-  each step of an agent, is compared on its own: classification can move to
-  a small model while refund decisions stay where they are.
-- **A noise floor, not a guess.** Production's model is replayed twice, so
-  every figure is read against how much production disagrees with itself.
-  Labels come from a paired sign test, not a threshold you tune.
+- **Agents, task by task.** `rerun` runs your agent on each model and
+  compares every task: whether it ended in the same state, and the turns,
+  tokens, cost and time it took. A model that costs less per call and takes
+  more turns shows up as both.
+- **Your app, part by part.** Each place that calls a model, and each step
+  of an agent, is compared on its own. Classification can move to a small
+  model while refund decisions stay where they are.
+- **Read against noise.** Your current model is run twice, so every figure
+  is read against how much that model disagrees with itself. The map's
+  labels come from a paired sign test.
 - **JSON fields and free text.** Structured answers are compared field by
   field. Free-text replies can be compared by meaning with a judge model
   (`--judge`), asked in both orders.
-- **A verdict you can act on.** Every view ends in one sentence per model,
-  naming where it differs. It says "behaves like" and "differs", never
-  better or worse.
+- **One sentence per model.** Every view ends in a sentence per model that
+  names where it differs. It says "behaves like" and "differs", never
+  better or worse, and it does not tell you to switch.
 - **Priced before it spends.** Every replay is estimated first, asks before
   spending, reserves each call's maximum cost and stops at your budget. A
   rerun shows the command it will run and where the calls go, and asks.
-- **Bring your traces, or record them.** Reads ezswap JSONL, raw provider
-  logs (including Helicone and LiteLLM), Langfuse exports and OpenTelemetry
-  GenAI spans. `record` captures new ones through a local proxy.
+- **Your traces, or a recording.** Reads Langfuse exports, OpenTelemetry
+  GenAI spans, raw provider logs (including Helicone and LiteLLM) and
+  ezswap's own JSONL. `record` captures new ones through a local proxy.
 - **Any OpenAI-compatible endpoint.** OpenRouter, OpenAI, Vercel AI Gateway,
   LiteLLM, Ollama, or your own base URL, with your own keys.
-- **Local and private.** One binary, no account, and no telemetry unless you
-  turn it on. Results stay on your machine, as a terminal report, an interactive explorer, or one
-  self-contained HTML page.
+- **Local.** One binary, no account, and no telemetry unless you turn it
+  on. Results stay on your machine as a terminal report, an interactive
+  explorer or one self-contained HTML page.
 
 ## Install
 
@@ -116,7 +125,12 @@ where answers change. The same steps as commands:
 
 ```sh
 ezswap demo --map    # a bundled map: no keys, no network
-ezswap record        # capture your app's calls, then press q
+
+# Already exporting traces? Start from that file. Nothing to record.
+ezswap estimate langfuse-export.json --map --models openai/gpt-5-mini
+
+# No traces yet: capture your app's calls, then press q.
+ezswap record
 
 # An agent you can run from a command: each model's own path.
 ezswap rerun --models openai/gpt-5-mini --effects issue_refund,escalate -- python agent.py
@@ -241,11 +255,17 @@ never guesses a name from your prompts.
 
 ### 1. Get a trace file
 
-If you already export traces, use them: ezswap reads its own JSONL format,
-raw provider request and response pairs (including Helicone and LiteLLM
-logs), Langfuse observation exports and OpenTelemetry GenAI spans. Name the
-parts with a `part` field, or point `--part-key` at a key your records
-already carry.
+If you already export traces, use them. ezswap reads Langfuse observation
+exports, OpenTelemetry GenAI spans, raw provider request and response pairs
+(including Helicone and LiteLLM logs) and its own JSONL format, and works
+out which one a file is. Name the parts with a `part` field, or point
+`--part-key` at a key your records already carry.
+[Trace formats](https://github.com/metergraph/ezswap/blob/main/docs/trace-format.md)
+says what each must carry.
+
+An export works for `estimate`, `map` and `run`, which replay calls. A
+`rerun` runs your agent, so it needs the agent to send its calls through
+the recorder.
 
 If you do not, record one:
 
@@ -287,7 +307,7 @@ again with `ezswap report ezswap-out/run.json`.
 
 Calls with no part name are grouped by a fingerprint of their system prompt,
 forced tool and response schema. Parts whose outputs are free text are
-priced and timed but not compared: the map compares JSON fields. Add
+priced and timed but not compared, because the map compares JSON fields. Add
 `--judge` to have a judge model (`typesafe-ai/jev` through the Vercel AI
 Gateway) compare them by meaning; the replies are then sent to it. See
 [judged free-text parts](https://github.com/metergraph/ezswap/blob/main/docs/sensitivity-map.md#judged-free-text-parts).
@@ -318,11 +338,10 @@ URL. Keys are read from environment variables and never written anywhere.
 
 ## The report
 
-`run` and `demo` print the report. It answers first: one table with cost,
-quality and speed for production, production replayed against itself
-(`itself`, the noise floor) and each model you tried, then the calls whose
-answers changed. This is
-`ezswap demo` at 80 columns, without colour:
+`run` and `demo` print the report. It opens with one table of cost, quality
+and speed for production, production replayed against itself (`itself`, the
+noise floor) and each model you tried. The calls whose answers changed
+follow. This is `ezswap demo` at 80 columns, without colour:
 
 ```text
 20 of 22 gpt-4.1-mini calls replayed · traces.jsonl · 28 Oct 2026 · spent $0.013
@@ -375,7 +394,8 @@ Metergraph runs this comparison continuously on live traffic: https://www.meterg
 
 ## Privacy and network
 
-Local, no account, your own keys. Its network traffic is:
+ezswap runs on your machine, with no account and your own keys. Its
+network traffic is:
 
 - the provider calls you ask for: the calls a `run` or `map` sends, and the
   calls `record` forwards for your app;
