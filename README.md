@@ -25,6 +25,20 @@ itself. Each ends in a sentence per model: a candidate to switch, a
 candidate for some parts, or not a like-for-like swap.
 
 <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/metergraph/ezswap/main/docs/images/rerun-dark.png">
+  <img alt="A rerun of a support agent recorded on Claude Sonnet 5.5. Sonnet run again ends 46 of 48 tasks in the same state, Claude Haiku 5.5 ends 36, GPT-5.4 nano 24 and GPT-5.4 mini 28. Below, one task's paths: Sonnet and Haiku page security, look up the account and escalate; nano looks up, pages and never escalates; mini pages and answers." src="https://raw.githubusercontent.com/metergraph/ezswap/main/docs/images/rerun-light.png">
+</picture>
+
+<sub>A synthetic support agent with six tools, recorded on Claude Sonnet 5.5
+and run again on three cheaper models. GPT-5.4 nano costs 96% less a task,
+takes more turns (3.4 against 2.9) and ends 24 of 48 tasks in the same
+state, where Sonnet run a second time ends 46. On this task every model
+pages security, and the two GPT models never escalate.</sub>
+
+The same recording, replayed call by call without running the app, gives
+the map of each call site:
+
+<picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/metergraph/ezswap/main/docs/images/map-dark.png">
   <img alt="The sensitivity map of a support desk recorded on Claude Sonnet 5.5: Claude Haiku 5.5 stays within noise on all four parts for 93% less per call, while GPT-5.4 nano changes 15 of 20 ticket classifications." src="https://raw.githubusercontent.com/metergraph/ezswap/main/docs/images/map-light.png">
 </picture>

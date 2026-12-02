@@ -44,7 +44,7 @@
 .rr-turn.rr-answer { border-style: dashed; color: var(--muted); }
 .rr-turn .rr-extra { box-shadow: inset 3px 0 0 var(--rr-ink); padding-left: 8px; margin-left: -10px; }
 .rr-link { width: 18px; flex: none; align-self: center; border-top: 2px solid var(--line); }
-.rr-end { align-self: center; margin-left: 16px; font-size: 13px; flex: none; max-width: 320px; }
+.rr-end { align-self: center; margin-left: 16px; font-size: 13px; flex: 1 1 180px; min-width: 150px; max-width: 360px; overflow-wrap: anywhere; }
 .rr-end.rr-ok { color: var(--rr-same); font-weight: 600; }
 .rr-end b { font-weight: 650; } .rr-end div { color: var(--muted); font-family: var(--mono); font-size: 12px; }
 .rr-none { color: var(--faint); align-self: center; font-size: 13px; }
