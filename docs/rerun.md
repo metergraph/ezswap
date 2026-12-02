@@ -61,35 +61,38 @@ gpt-5.4-nano                        26 of 48    3.4    2210  $0.0006  2.9s
   reported. Cost comes from the endpoint when it reports one, else from the
   price catalog.
 
-## The three questions
+## What the page shows
 
-The page and the terminal view are three panels. Each answers one question
-you would ask before changing a model.
+The page has four sections, and the terminal view has the first three as
+panels.
 
-**1. Does it take the same path?** Every task is a line. It starts on the
-recording's path and leaves it at the first turn where the model called
-other tools than the recording did at that turn. At the end it joins the
-tasks that ended in the same state, or the ones that did not. A task can
-leave the path and still end in the same state, so the panel counts three
-groups: stayed on the path, left it and ended the same, ended differently.
-The last group is split into tasks that did less than the recording, did
-more, or did the same work another way (another team, another amount), and
-names the calls: `never did: escalate 17`, `also did: issue_refund 2`.
+**Path.** Every task is a line. It starts on the recording's path and
+leaves it at the first turn where the model called other tools than the
+recording did at that turn. At the end it joins the tasks that ended in the
+same state, or the ones that did not. A task can leave the path and still
+end in the same state, so the section counts three groups: stayed on the
+path, left it and ended the same, ended differently. The last group is
+split into tasks that did less than the recording, did more, or did the
+same work another way (another team, another amount), and names the calls:
+`never did: escalate 17`, `also did: issue_refund 2`.
 
 On the page the lines are drawn a turn at a time, for every model at once
 and for the chosen model at full size. **Replay** draws them again.
 
-**2. What does a task take?** Turns, tokens, cost and time for one task,
-each against the recording. Turns, tokens and cost are means. Time is the
-median, with the 95th percentile beside it. Below: on how many tasks the
-model took more turns than the recording, and fewer.
+**Performance.** A chart puts every pass at the share of tasks that ended
+in the same state, against cost per task, with cheaper to the right: the
+top right is the place to be. Below it, one table of turns, tokens, cost
+and time for one task, each against the recording. Turns, tokens and cost
+are means. Time is the median, with the 95th percentile beside it. Then on
+how many tasks the model took more turns than the recording, and fewer.
 
-**3. Does it finish, and say the same thing?** How many tasks ended with an
-answer, and how the others ended: on a tool call with no answer, cut off at
-the output limit, or refused. With a judge, how many final answers tell the
-user the same thing as the recording's.
+**End state.** How many tasks ended in the same state as the recording,
+and, with a judge, how many final answers tell the user the same thing as
+the recording's. When some task did not end with an answer, a column says
+how many did and how the others ended: on a tool call with no answer, cut
+off at the output limit, or refused.
 
-Below the panels, one task: every pass's own path, turn by turn, and what
+**Task replayer.** One task: every pass's own path, turn by turn, and what
 differs at the end.
 
 ## Comparing the final answers
@@ -131,17 +134,23 @@ step, so its own answers do not all count as the same.
 On a terminal, `rerun` ends in an interactive view, and
 `ezswap report <out>/rerun.json` opens it again.
 
-- **The panels.** `1`, `2` and `3` (or Tab) choose the path, what a task
-  takes, and how it finishes. Each has one row per pass. The path panel
-  shows how many tasks are still on the recorded path after each turn, then
-  how many ended in the same state, and draws a turn at a time; `r` draws
-  it again. Up and down choose a pass, and the lines below say what it did
+- **The panels.** `1`, `2` and `3` (or Tab) choose Path, Performance and
+  Finish. Each has one row per pass. The path panel shows how many tasks
+  are still on the recorded path after each turn, then how many ended in
+  the same state, and draws a turn at a time; `r` draws it again. The
+  performance panel puts every pass on a chart, tasks that ended in the
+  same state against cost per task with cheaper to the right, above the
+  table of turns, tokens, cost and time. A short screen shows the table
+  alone. Up and down choose a pass, and the lines below say what it did
   against the recording.
-- **A task.** Enter opens the chosen pass's tasks, starting on one that
-  ended differently. Every pass's own path is one line
-  (`lookup_account → page_security → answer`) with how it ended, and the
-  chosen pass is listed turn by turn. Left and right step through tasks,
-  `n` goes to the next that ended differently, `o` opens the page.
+- **A task.** `t` (or Enter) opens the chosen pass's tasks, starting on one that
+  ended differently. The task is a table: a row per pass, a column per
+  turn holding the tools called at it, then the pass's turns, tokens, cost
+  and time. A turn that called other tools than the recording did is in
+  colour, and the line under a row says how the pass ended. The chosen
+  pass is then listed turn by turn with its arguments. Left and right step
+  through tasks, `n` goes to the next that ended differently, `o` opens
+  the page.
 
 Without a terminal, both print the table. `report --html FILE` writes the
 page.
@@ -149,17 +158,36 @@ page.
 ## The settings file and the guided workflow
 
 `rerun` reads `ezswap.yaml` for `models`, `effects`, `upstream`, `port`,
-`out`, `baseline`, `no-noise-floor`, `judge`, `judge-question` and
-`command`, the line that runs your agent:
+`out`, `baseline`, `no-noise-floor`, `judge`, `judge-question`,
+`close-percent` and `command`, the line that runs your agent:
 
 ```yaml
 models: [anthropic/claude-haiku-5.5, openai/gpt-5.4-nano]
 effects: [page_security, issue_refund, escalate]
 upstream: https://api.openai.com
 command: python agent.py
+close-percent: 25
 ```
 
 With that file, `ezswap rerun` needs no arguments.
+
+## The sentence per model
+
+Each model gets one sentence and one mark, read against the recorded model
+run a second time:
+
+| Mark | Sentence | When |
+| --- | --- | --- |
+| ✓ | A candidate to switch | It ends no more tasks differently than the second run of the recorded model does. |
+| ● | Close, not like-for-like | It ends more tasks differently than that, but at most `close-percent` of its tasks. |
+| ✕ | Not a like-for-like swap | It ends more tasks differently than that, and more than `close-percent` of them. |
+
+`--close-percent N` (`close-percent:` in `ezswap.yaml`) sets the share, from
+0 to 100. The default is 25, and 0 means no model is called close. It is
+read when a result is opened as well as when it is made, so changing it in
+the settings file changes what `ezswap report rerun.json` shows, without
+another rerun. "Close" is a threshold you chose, not a finding: it says how
+many tasks differ, never that the difference is acceptable.
 
 A settings file can come with a repository you cloned, so `rerun` treats
 its `command` and `upstream` with care. It always shows the command it will

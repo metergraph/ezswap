@@ -287,3 +287,14 @@ func TestJudgeQuestionIsASetting(t *testing.T) {
 		t.Errorf("demo took --judge-question: %d %s", out.code, out.stderr)
 	}
 }
+
+func TestProgressBarFillsInProportion(t *testing.T) {
+	for _, c := range []struct {
+		done, total int
+		want        string
+	}{{0, 10, "----------"}, {5, 10, "#####-----"}, {10, 10, "##########"}, {12, 10, "##########"}, {3, 0, "----------"}} {
+		if got := progressBar(c.done, c.total, 10, true); got != c.want {
+			t.Errorf("progressBar(%d, %d) = %q, want %q", c.done, c.total, got, c.want)
+		}
+	}
+}

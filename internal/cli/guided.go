@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/metergraph/ezswap/internal/adapters"
 	"github.com/metergraph/ezswap/internal/flow"
@@ -133,9 +134,13 @@ func (s *session) guided() (outcome, error) {
 	o := s.flowOptions()
 	traces := filepath.Join("ezswap-out", "traces.jsonl")
 	runFile := filepath.Join("ezswap-out", "run.json")
-	open := flow.Item{Title: "Open a result", Detail: "A run.json or rerun.json made earlier.", Prompt: "Run file:", Value: runFile}
-	if !exists(filepath.Join(s.io.Cwd, runFile)) {
-		open.Value = ""
+	open := flow.Item{Title: "Open a result", Detail: "A run.json or rerun.json made earlier.", Prompt: "Run file:", Value: ""}
+	// Offer the result made last: the map's, or the rerun's.
+	var newest time.Time
+	for _, name := range []string{runFile, filepath.Join("ezswap-out", "rerun.json")} {
+		if info, err := os.Stat(filepath.Join(s.io.Cwd, name)); err == nil && !info.IsDir() && (open.Value == "" || info.ModTime().After(newest)) {
+			open.Value, newest = name, info.ModTime()
+		}
 	}
 	// The command a rerun runs, when the settings file names one.
 	peek := s.quiet(s.v.clone())

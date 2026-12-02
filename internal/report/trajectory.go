@@ -155,12 +155,20 @@ type Trajectories struct {
 	Agent string `json:"agent,omitempty"`
 	// The tools whose calls make up an end state. Empty: every tool.
 	EffectTools []string `json:"effectTools"`
+	// A pass that ends more tasks differently than a second run of the
+	// recorded model does is still "close" when that is at most this
+	// percentage of its tasks. Nil: DefaultClosePercent. 0: never close.
+	ClosePercent *float64 `json:"closePercent,omitempty"`
 	// The judge that compared the final answers, and what it was asked.
 	Judge   *AnswerJudge  `json:"judge,omitempty"`
 	Arms    []TrajArm     `json:"arms"`
 	Tasks   []TrajTask    `json:"tasks"`
 	Summary []TrajSummary `json:"summary"`
 }
+
+// DefaultClosePercent is the share of tasks a pass may end differently and
+// still be called close.
+const DefaultClosePercent = 25.0
 
 // AnswerJudge is the judge of a rerun's final answers.
 type AnswerJudge struct {

@@ -13,6 +13,30 @@ may change the command line or the `run.json` format.
   still ended in the same state. What a task takes: turns, tokens, cost,
   and median and 95th percentile time. How it finishes: tasks that ended
   with an answer, were cut off, refused or stopped on a tool call.
+- The rerun page's sections are named Path, Performance, End state and
+  Task replayer. Performance is one chart and one table. End state leads
+  with the tasks that ended in the recording's state.
+- In the terminal, the second panel is Performance: every model as a
+  point, tasks that ended in the same state against cost per task, above
+  the table. One task is a table: a column per turn with its tools, turns
+  that called other tools than the recording in colour, and each pass's
+  turns, tokens, cost and time on its row.
+- A rerun has a third verdict, close: the model ends more tasks
+  differently than a second run of the recorded model does, but at most
+  `--close-percent` of them (`close-percent:` in `ezswap.yaml`, default
+  25, read when a result is opened too).
+- The page and the terminal view mark each model with its verdict: a green
+  tick for a candidate to switch, a yellow dot for close, a cross for not
+  a like-for-like swap, a ring for the recorded model run again. The judge's question is listed sentence by
+  sentence, with where to change it.
+- The guided flow's "Open a result" offers the result made last, the
+  map's or the rerun's.
+- `skills/ezswap` is an agent skill: copy it into a coding agent's skills
+  folder and the agent can explain ezswap and run it, asking before any
+  step that spends money or runs your agent's tools.
+- In the rerun's terminal view, `t` opens the tasks. Enter still does.
+- `rerun` draws each pass as it runs, a bar that fills as the calls come
+  in, and the comparison of final answers the same way.
 - `rerun --judge` and `ezswap judge <rerun.json>` ask the judge whether
   each task's final answer says the same as the recording's.
 - `--judge-question` (`judge-question:` in `ezswap.yaml`) sets what the

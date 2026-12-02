@@ -28,13 +28,14 @@ const (
 	panels
 )
 
-var panelNames = [panels]string{"Path", "Cost", "Finish"}
+var panelNames = [panels]string{"Path", "Performance", "Finish"}
 
 // sameHue is the logo's green: a task that ended in the recording's state.
 // offHue is a task that ended in another.
 const (
-	sameHue = "#60AC98"
-	offHue  = "#E0825C"
+	sameHue   = "#60AC98"
+	offHue    = "#E0825C"
+	unsureHue = "#D9B25F"
 )
 
 // Data is what the view shows.
@@ -177,7 +178,7 @@ func Reduce(s State, key string) State {
 		switch key {
 		case "escape":
 			s.Quit = true
-		case "enter", " ", "right", "l":
+		case "t", "enter", " ", "right", "l":
 			s.View, s.Scroll = ViewTask, 0
 			if next := s.nextDiffering(0); next >= 0 {
 				s.Task = next
@@ -303,7 +304,10 @@ func passesLines(s State, c ctx) []string {
 		nameW = max(nameW, term.Width(term.CleanLine(label(arm))))
 	}
 	nameW = min(nameW, 34)
-	// row draws one pass: its name, marked when chosen, then the cells.
+	// The path panel keeps how a pass ended until its lines have drawn.
+	ended := s.Panel != PanelPath || s.Shown > pathTurns(t)
+	// row draws one pass: its name, marked when chosen, its verdict as a
+	// mark, then the cells.
 	row := func(i int, cells string) {
 		sum := t.Summary[i]
 		mark, text := "   ", term.PadEnd(c.cut(label(sum.Arm), nameW), nameW)
@@ -313,10 +317,14 @@ func passesLines(s State, c ctx) []string {
 		case sum.Arm.Baseline || sum.Arm.Again:
 			text = c.p.Muted(text)
 		}
-		lines = append(lines, " "+mark+text+"  "+cells)
+		sign := " "
+		if ended {
+			sign = verdictMark(c, sum)
+		}
+		lines = append(lines, " "+mark+sign+" "+text+"  "+cells)
 	}
 	head := func(question, columns string) {
-		lines = append(lines, " "+"   "+c.p.Bold(question), "", " "+c.p.Muted("   "+term.PadEnd("", nameW)+"  "+columns))
+		lines = append(lines, " "+"   "+c.p.Bold(question), "", " "+c.p.Muted("     "+term.PadEnd("", nameW)+"  "+columns))
 	}
 	// share is "███░░ 36 of 48", or blank cells of the same width.
 	share := func(n, of, width int, quiet, show bool) string {
@@ -333,6 +341,8 @@ func passesLines(s State, c ctx) []string {
 
 	switch s.Panel {
 	case PanelCost:
+		chart := costChart(s, c)
+		lines = append(lines, chart...)
 		head("What does a task take?", term.PadStart("TURNS", 7)+term.PadStart("TOKENS", 9)+term.PadStart("COST", 10)+term.PadStart("TIME", 8)+term.PadStart("P95", 8))
 		base := t.Summary[0]
 		for i, sum := range t.Summary {
@@ -342,6 +352,20 @@ func passesLines(s State, c ctx) []string {
 			}
 			row(i, term.PadStart(fmt.Sprintf("%.1f", sum.Turns), 7)+term.PadStart(tokens(sum.Tokens), 9)+term.PadStart(usd(sum.CostUSD), 10)+
 				term.PadStart(fmt.Sprintf("%.1fs", took/1000), 8)+term.PadStart(fmt.Sprintf("%.1fs", sum.P95LatencyMs/1000), 8))
+		}
+		if chart != nil {
+			// With the chart above, the chosen pass against the recording
+			// is one line, so the screen holds both.
+			if arm.Baseline {
+				return lines
+			}
+			parts := []string{"turns " + change(c, chosen.Turns, base.Turns), "tokens " + change(c, chosen.Tokens, base.Tokens)}
+			if chosen.CostUSD != nil && base.CostUSD != nil {
+				parts = append(parts, "cost "+change(c, *chosen.CostUSD, *base.CostUSD))
+			}
+			parts = append(parts, "time "+change(c, chosen.MedianLatencyMs, base.MedianLatencyMs),
+				fmt.Sprintf("more turns on %d of %d", chosen.MoreTurns, chosen.Ran), fmt.Sprintf("fewer on %d", chosen.FewerTurns))
+			return append(lines, "", " "+"   "+c.p.Bold(term.CleanLine(arm.Label))+c.p.Muted(" against the recording:  ")+strings.Join(parts, c.p.Muted(c.g(" · ", " | "))))
 		}
 		lines = append(lines, "", " "+c.p.Muted("   Per task. Turns, tokens and cost are means; time is the median."))
 		if arm.Baseline {
@@ -377,14 +401,25 @@ func passesLines(s State, c ctx) []string {
 		}
 		lines = append(lines, "")
 		if judged {
-			note := "A judge model read each final answer beside the recording's."
+			muted := func(text string) { lines = append(lines, " "+c.p.Muted("   "+text)) }
 			if t.Judge != nil && t.Judge.Question != "" {
-				note += " It was asked: " + term.CleanLine(t.Judge.Question)
+				muted("A judge model compared each final answer with the recording's. It was asked:")
+				lines = append(lines, "")
+				for _, sentence := range sentences(term.CleanLine(t.Judge.Question)) {
+					for k, l := range term.Wrap(sentence, min(c.w-10, 92)) {
+						bullet := "  "
+						if k == 0 {
+							bullet = c.g("• ", "- ")
+						}
+						muted("  " + bullet + l)
+					}
+				}
+				lines = append(lines, "")
+			} else {
+				muted("A judge model compared each final answer with the recording's.")
 			}
-			note += " Read each model against the recorded model run again."
-			for _, l := range term.Wrap(note, min(c.w-6, 96)) {
-				lines = append(lines, " "+c.p.Muted("   "+l))
-			}
+			muted("Read each model against the recorded model run again.")
+			muted("To ask something else, set judge-question in ezswap.yaml.")
 		} else {
 			lines = append(lines, " "+c.p.Muted("   The final answers were not compared. To compare them: ezswap judge rerun.json"))
 		}
@@ -452,8 +487,12 @@ func passesLines(s State, c ctx) []string {
 	}
 	lines = append(lines, "", " "+c.p.Bold(term.CleanLine(arm.Label)+" against the recording"), "")
 	if verdict := chosen.Verdict; verdict != "" {
-		for _, l := range term.Wrap(term.CleanLine(verdict), min(c.w-6, 96)) {
-			lines = append(lines, " "+"   "+l)
+		for k, l := range term.Wrap(term.CleanLine(verdict), min(c.w-8, 96)) {
+			sign := " "
+			if k == 0 {
+				sign = verdictMark(c, chosen)
+			}
+			lines = append(lines, " "+"   "+sign+" "+l)
 		}
 		lines = append(lines, "")
 	}
@@ -480,6 +519,164 @@ func passesLines(s State, c ctx) []string {
 		fact("also did", text)
 	}
 	return lines
+}
+
+// costChart is every pass as a point: how many tasks ended in the
+// recording's state, against what a task cost. Cheaper is to the right, so
+// the best place to be is the top right. Nil when the screen is too small
+// or no pass has a cost.
+func costChart(s State, c ctx) []string {
+	t := s.Data.Rerun
+	height := min(11, s.Rows-3-len(t.Summary)-16)
+	width := min(64, c.w-34)
+	if height < 4 || width < 30 {
+		return nil
+	}
+	most, least := 0.0, 100.0
+	for _, sum := range t.Summary {
+		if sum.CostUSD == nil || sum.Ran == 0 {
+			continue
+		}
+		most = max(most, *sum.CostUSD)
+		least = min(least, 100*float64(sum.Same)/float64(sum.Ran))
+	}
+	if most == 0 {
+		return nil
+	}
+	low := math.Max(0, math.Floor((least-5)/10)*10)
+	type mark struct {
+		col   int
+		text  string
+		style int // 0 plain, 1 muted, 2 chosen
+	}
+	rows := make([][]mark, height)
+	taken := make([][]bool, height)
+	for i := range taken {
+		taken[i] = make([]bool, width+40)
+	}
+	free := func(row, from, n int) bool {
+		if from < 0 || from+n > len(taken[row]) {
+			return false
+		}
+		for k := from; k < from+n; k++ {
+			if taken[row][k] {
+				return false
+			}
+		}
+		return true
+	}
+	put := func(row, col int, text string, style int) {
+		rows[row] = append(rows[row], mark{col, text, style})
+		for k := col; k < col+term.Width(text); k++ {
+			taken[row][k] = true
+		}
+	}
+	for i, sum := range t.Summary {
+		if sum.CostUSD == nil || sum.Ran == 0 {
+			continue
+		}
+		share := 100 * float64(sum.Same) / float64(sum.Ran)
+		row := int(math.Round((100 - share) / (100 - low) * float64(height-1)))
+		col := int(math.Round((most - *sum.CostUSD) / most * float64(width-1)))
+		style := 0
+		switch {
+		case i == s.Pass:
+			style = 2
+		case sum.Arm.Baseline || sum.Arm.Again:
+			style = 1
+		}
+		name := term.CleanLine(label(sum.Arm))
+		n := term.Width(name)
+		// The row the share falls on, or the next one down where the point
+		// and its name both have room.
+		placed := false
+		for r := row; r < min(height, row+3) && !placed; r++ {
+			switch {
+			case !free(r, col, 1):
+			case free(r, col+1, n+2) && col+2+n <= width+30:
+				put(r, col, c.g("●", "o"), style)
+				put(r, col+2, name, style)
+				placed = true
+			case free(r, col-2-n, n+2):
+				put(r, col-1-n, name, style)
+				put(r, col, c.g("●", "o"), style)
+				placed = true
+			}
+		}
+		if !placed {
+			for row < height-1 && !free(row, col, 1) {
+				row++
+			}
+			put(row, col, c.g("●", "o"), style)
+		}
+	}
+	out := []string{" " + c.p.Bold("   Where does each model land?") + c.p.Muted("   top right is best"), "", " " + c.p.Muted("   SAME END STATE")}
+	for r := 0; r < height; r++ {
+		axis := "     " + c.g("│", "|")
+		if r == 0 || r == height-1 || r == (height-1)/2 {
+			pct := 100 - (100-low)*float64(r)/float64(height-1)
+			axis = term.PadStart(fmt.Sprintf("%.0f%%", pct), 4) + " " + c.g("┤", "+")
+		}
+		sort.Slice(rows[r], func(a, b int) bool { return rows[r][a].col < rows[r][b].col })
+		line, at := "", 0
+		for _, m := range rows[r] {
+			text := m.text
+			switch m.style {
+			case 1:
+				text = c.p.Muted(text)
+			case 2:
+				text = c.p.Bold(c.p.Hue(sameHue, text))
+			}
+			line += strings.Repeat(" ", max(0, m.col-at)) + text
+			at = m.col + term.Width(m.text)
+		}
+		out = append(out, " "+"   "+c.p.Muted(axis)+" "+line)
+	}
+	left, right := usd(&most), "$0"
+	out = append(out,
+		" "+"   "+c.p.Muted("     "+c.g("└", "+")+strings.Repeat(c.g("─", "-"), width+1)),
+		" "+"   "+c.p.Muted("       "+left+strings.Repeat(" ", max(1, width-term.Width(left)-term.Width(right)))+right+"   cost per task"),
+		"")
+	return out
+}
+
+// verdictMark is a pass's verdict as one coloured character: a green tick
+// for a candidate to switch, a yellow dot for close, a cross for not a
+// like-for-like swap, a question mark for nothing to read it against. The
+// recorded model run again is the reference, and the recording has none.
+func verdictMark(c ctx, sum report.TrajSummary) string {
+	switch {
+	case sum.Arm.Baseline:
+		return " "
+	case sum.Arm.Again:
+		return c.p.Muted(c.g("○", "o"))
+	case sum.Kind == report.VerdictClose:
+		return c.p.Bold(c.p.Hue(unsureHue, c.g("●", "~")))
+	case sum.Kind == report.VerdictSwitch:
+		return c.p.Bold(c.p.Hue(sameHue, c.g("✓", "+")))
+	case sum.Kind == report.VerdictDiffers:
+		return c.p.Bold(c.p.Hue(offHue, c.g("✕", "x")))
+	}
+	return c.p.Bold(c.p.Hue(unsureHue, "?"))
+}
+
+// sentences splits text after each full stop, question mark or
+// exclamation mark that ends a sentence.
+func sentences(text string) []string {
+	var out []string
+	start := 0
+	for i, r := range text {
+		if (r == '.' || r == '?' || r == '!') && (i+1 == len(text) || text[i+1] == ' ') {
+			if part := strings.TrimSpace(text[start : i+1]); part != "" {
+				out = append(out, part)
+			}
+			start = i + 1
+		}
+	}
+	if part := strings.TrimSpace(text[start:]); part != "" {
+		out = append(out, part)
+	}
+	return out
 }
 
 // toolOf is the tool of an effect such as "escalate (team billing)".
@@ -547,8 +744,182 @@ func ending(c ctx, arm report.TrajArm, run *report.Trajectory) string {
 	return c.p.Bold(c.g("≠ ", "! ")) + term.CleanLine(strings.Join(parts, "; "))
 }
 
-// taskLines is one task: every pass's own path, then the chosen pass turn
-// by turn.
+// turnNames is the tools each turn of a run called, "answer" for a turn
+// that called none.
+func turnNames(run *report.Trajectory) [][]string {
+	out := make([][]string, len(run.Turns))
+	for i, turn := range run.Turns {
+		for _, line := range report.ActLines(turn.Act) {
+			out[i] = append(out[i], term.CleanLine(line[0]))
+		}
+	}
+	return out
+}
+
+// sameTools: two turns called the same set of tools, in any order.
+func sameTools(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	x, y := append([]string(nil), a...), append([]string(nil), b...)
+	sort.Strings(x)
+	sort.Strings(y)
+	for i := range x {
+		if x[i] != y[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// taskTable is one task as a table: a row per pass, a column per turn with
+// the tools called at it one under another, then what the pass took. A turn
+// that called other tools than the recording did at that turn is coloured.
+func taskTable(s State, c ctx) []string {
+	t := s.Data.Rerun
+	task := t.Tasks[s.Task]
+	nameW := 10
+	for _, arm := range t.Arms {
+		nameW = max(nameW, term.Width(term.CleanLine(label(arm))))
+	}
+	nameW = min(nameW, 30)
+	names := map[string][][]string{}
+	var recorded [][]string
+	turns := 0
+	for _, arm := range t.Arms {
+		if run := task.Runs[arm.ID]; run != nil {
+			names[arm.ID] = turnNames(run)
+			turns = max(turns, len(run.Turns))
+			if arm.Baseline {
+				recorded = names[arm.ID]
+			}
+		}
+	}
+	stats := []string{"TURNS", "TOKENS", "COST", "TIME"}
+	statW := []int{5, 6, 7, 6}
+	gap, statsW := 3, 0
+	for _, w := range statW {
+		statsW += w + 2
+	}
+	room := c.w - 4 - nameW - statsW
+	widths := func(limit int) ([]int, int) {
+		ws, sum := make([]int, turns), 0
+		for i := range ws {
+			ws[i] = len("TURN 9")
+			for _, run := range names {
+				if i < len(run) {
+					for _, name := range run[i] {
+						ws[i] = max(ws[i], term.Width(name))
+					}
+				}
+			}
+			ws[i] = min(ws[i], limit)
+			sum += ws[i] + gap
+		}
+		return ws, sum
+	}
+	// When the turns do not fit: close the gaps, then drop the token
+	// column, shorten the pass names, cut long tool names, and last leave
+	// out the latest turns.
+	limit := 24
+	colW, used := widths(limit)
+	if used > room {
+		gap = 2
+		colW, used = widths(limit)
+	}
+	if used > room {
+		stats, statW = []string{"TURNS", "COST", "TIME"}, []int{5, 7, 6}
+		room += 8
+	}
+	if used > room && nameW > 22 {
+		room += nameW - 22
+		nameW = 22
+	}
+	for used > room && limit > 10 {
+		limit -= 2
+		colW, used = widths(limit)
+	}
+	shown := turns
+	for shown > 1 && used > room {
+		shown--
+		used -= colW[shown] + gap
+	}
+	head := " " + "   " + term.PadEnd("", nameW)
+	for i := 0; i < shown; i++ {
+		title := fmt.Sprintf("TURN %d", i+1)
+		if i == shown-1 && shown < turns {
+			title = c.cut(title+c.g(" …", " ~"), colW[i])
+		}
+		head += strings.Repeat(" ", gap) + term.PadEnd(title, colW[i])
+	}
+	for i, title := range stats {
+		head += "  " + term.PadStart(title, statW[i])
+	}
+	lines := []string{c.p.Muted(head)}
+	for i, arm := range t.Arms {
+		chosen := i == s.Pass
+		mark, text := "   ", term.PadEnd(c.cut(label(arm), nameW), nameW)
+		if chosen {
+			mark, text = c.p.Bold(c.g(" › ", " > ")), c.p.Bold(text)
+		}
+		run := task.Runs[arm.ID]
+		if run == nil {
+			lines = append(lines, " "+mark+text+strings.Repeat(" ", gap)+c.p.Muted("did not run this task"), "")
+			continue
+		}
+		own := names[arm.ID]
+		height := 1
+		for k := 0; k < shown && k < len(own); k++ {
+			height = max(height, len(own[k]))
+		}
+		for row := 0; row < height; row++ {
+			line := " " + "   " + term.PadEnd("", nameW)
+			if row == 0 {
+				line = " " + mark + text
+			}
+			for k := 0; k < shown; k++ {
+				cell := ""
+				if k < len(own) && row < len(own[k]) {
+					cell = own[k][row]
+				}
+				padded := term.PadEnd("", colW[k])
+				if cell != "" {
+					padded = term.PadEnd(c.cut(cell, colW[k]), colW[k])
+				}
+				switch {
+				case cell == "":
+				case !arm.Baseline && (k >= len(recorded) || !sameTools(own[k], recorded[k])):
+					padded = c.p.Hue(offHue, padded)
+				case cell == "answer":
+					padded = c.p.Muted(padded)
+				}
+				line += strings.Repeat(" ", gap) + padded
+			}
+			if row == 0 {
+				cells := []string{fmt.Sprint(len(run.Turns)), tokens(run.Tokens), usd(run.CostUSD), fmt.Sprintf("%.1fs", run.LatencyMs/1000)}
+				if len(stats) == 3 {
+					cells = append(cells[:1], cells[2:]...)
+				}
+				for k, cell := range cells {
+					cell = term.PadStart(cell, statW[k])
+					if chosen {
+						cell = c.p.Bold(cell)
+					}
+					line += "  " + cell
+				}
+			}
+			lines = append(lines, line)
+		}
+		if end := ending(c, arm, run); end != "" {
+			lines = append(lines, " "+"   "+term.PadEnd("", nameW)+strings.Repeat(" ", gap)+term.Truncate(end, max(20, c.w-nameW-4-gap), c.g("…", "~")))
+		}
+		lines = append(lines, "")
+	}
+	return lines
+}
+
+// taskLines is one task: every pass in a table, then the chosen pass turn
+// by turn with its arguments.
 func taskLines(s State, c ctx) []string {
 	t := s.Data.Rerun
 	task := t.Tasks[s.Task]
@@ -557,28 +928,7 @@ func taskLines(s State, c ctx) []string {
 		lines = append(lines, " "+l)
 	}
 	lines = append(lines, "")
-	nameW := 10
-	for _, arm := range t.Arms {
-		nameW = max(nameW, term.Width(term.CleanLine(label(arm))))
-	}
-	nameW = min(nameW, 34)
-	room := max(20, c.w-nameW-8)
-	for i, arm := range t.Arms {
-		mark, text := "   ", term.PadEnd(c.cut(label(arm), nameW), nameW)
-		if i == s.Pass {
-			mark, text = c.p.Bold(c.g(" › ", " > ")), c.p.Bold(text)
-		}
-		run := task.Runs[arm.ID]
-		if run == nil {
-			lines = append(lines, " "+mark+text+"  "+c.p.Muted("did not run this task"), "")
-			continue
-		}
-		lines = append(lines, " "+mark+text+"  "+c.cut(path(c, run), room))
-		if end := ending(c, arm, run); end != "" {
-			lines = append(lines, " "+"   "+term.PadEnd("", nameW)+"  "+term.Truncate(end, room, c.g("…", "~")))
-		}
-		lines = append(lines, "")
-	}
+	lines = append(lines, taskTable(s, c)...)
 	arm := s.arm()
 	run := task.Runs[arm.ID]
 	if run == nil {
@@ -614,10 +964,10 @@ var helpText = []string{
 	"A rerun is your agent run again on each model. A task ended in the same",
 	"state when it made the same calls to the effect tools as the recording.",
 	"",
-	"1, 2, 3     the path, what a task takes, how it finishes (or Tab)",
+	"1, 2, 3     the path, performance, how it finishes (or Tab)",
 	"Up, down    choose a pass",
 	"r           draw the path again, a turn at a time",
-	"Enter       its tasks, starting on one that ended differently",
+	"t           its tasks, starting on one that ended differently (or Enter)",
 	"Left, right step through tasks, n the next that ended differently",
 	"Esc back, o opens the HTML page, q quits",
 }
@@ -637,7 +987,7 @@ func ScreenLines(s State, o Screen) []string {
 	}
 	lines := []string{" " + logo + "  " + c.p.Muted(strings.Join(facts, c.g(" · ", " | "))), " " + c.p.Line(strings.Repeat(c.g("─", "-"), max(1, columns-4)))}
 	var body []string
-	keys := []string{c.g("↑↓", "up, down") + " pass", "1 2 3 panel", "enter tasks", "q quit"}
+	keys := []string{c.g("↑↓", "up, down") + " pass", "1 2 3 panel", "t tasks", "q quit"}
 	switch {
 	case len(t.Tasks) == 0:
 		body = []string{"", " The passes recorded no task to compare."}

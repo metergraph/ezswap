@@ -1,11 +1,13 @@
 
 /* A rerun (rerun.js): every model's own run of every task. Green is "ended
    in the same state as the recording". */
-:root { --rr-same: #2e8a74; --rr-off: #c8552d; --rr-ink: #1b1c1e; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --rr-same: #60ac98; --rr-off: #e0825c; --rr-ink: #e9e9e6; } }
-:root[data-theme="dark"] { --rr-same: #60ac98; --rr-off: #e0825c; --rr-ink: #e9e9e6; }
+:root { --rr-same: #2e8a74; --rr-off: #c8552d; --rr-close: #a87a12; --rr-ink: #1b1c1e; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --rr-same: #60ac98; --rr-off: #e0825c; --rr-close: #d9b25f; --rr-ink: #e9e9e6; } }
+:root[data-theme="dark"] { --rr-same: #60ac98; --rr-off: #e0825c; --rr-close: #d9b25f; --rr-ink: #e9e9e6; }
 .rr { margin: 26px 0 0; }
 .rr-verdict { margin: 22px 0 0; font-size: 15px; max-width: 80ch; }
+.rr-sign { display: inline-block; width: 1.3em; font-weight: 700; } .rr-sign:empty { display: none; }
+.rr-k-switch { color: var(--rr-same); } .rr-k-close { color: var(--rr-close); } .rr-k-differs { color: var(--rr-off); } .rr-k-ref { color: var(--faint); }
 .rr-q { margin: 0 0 6px; font-size: 19px; letter-spacing: -0.01em; }
 .rr-colhead { color: var(--faint); font-size: 12px; padding: 0 0 4px; }
 .rr-panel { margin: 56px 0 0; }
@@ -38,25 +40,30 @@
 .rr-fact span { display: block; font-size: 13.5px; }
 .rr-fact small { display: block; color: var(--muted); font-family: var(--mono); font-size: 12px; margin-top: 3px; overflow-wrap: anywhere; }
 
-/* 2. What a task takes: one block a figure, one bar a pass. */
-.rr-meters { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 30px 44px; }
-.rr-meter h3 { margin: 0 0 8px; font-size: 14px; font-weight: 600; }
-.rr-mrow { display: grid; grid-template-columns: minmax(110px, 13em) minmax(40px, 1fr) minmax(7em, max-content); gap: 12px; align-items: center; padding: 5px 0; }
-.rr-mname { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rr-mtrack { height: 10px; }
-.rr-mfill { height: 100%; min-width: 2px; background: color-mix(in srgb, var(--rr-ink) 38%, transparent); border-radius: 0 3px 3px 0; }
-.rr-mrow.rr-sel .rr-mfill { background: var(--rr-ink); } .rr-mrow.rr-sel .rr-mname { font-weight: 600; }
-.rr-mrow.rr-ref .rr-mname { color: var(--muted); }
-.rr-mval { text-align: right; font-variant-numeric: tabular-nums; line-height: 1.2; }
-.rr-mval b { font-weight: 600; font-size: 14px; display: block; } .rr-mval small { color: var(--faint); font-size: 11.5px; }
+/* Performance: where each model lands, then one table of what a task takes. */
+.rr-land { margin: 0 0 26px; }
+.rr-grid { stroke: var(--line); stroke-width: 1; }
+.rr-dot { fill: color-mix(in srgb, var(--rr-ink) 55%, transparent); } .rr-dot.rr-ref { fill: var(--faint); } .rr-dot.rr-sel { fill: var(--rr-same); }
+.rr-dotname { font-size: 13px; fill: var(--text); } .rr-dotname.rr-ref { fill: var(--muted); } .rr-dotname.rr-sel { font-weight: 650; }
+.rr-perf { display: grid; grid-template-columns: max-content repeat(4, minmax(90px, 1fr)) max-content; gap: 0 28px; align-items: center; }
+.rr-pname { padding: 10px 0; font-size: 14px; white-space: nowrap; } .rr-pname.rr-sel { font-weight: 600; } .rr-pname.rr-ref { color: var(--muted); }
+.rr-pcell { padding: 10px 0; font-variant-numeric: tabular-nums; }
+.rr-pval { display: flex; align-items: baseline; gap: 8px; margin: 0 0 5px; }
+.rr-pval b { font-weight: 600; font-size: 15px; } .rr-pval small { color: var(--faint); font-size: 12px; }
+.rr-pcell.rr-ref .rr-pval b { color: var(--muted); font-weight: 500; }
+.rr-ptrack { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--rr-ink) 10%, transparent); }
+.rr-pfill { height: 100%; min-width: 2px; border-radius: 2px; background: color-mix(in srgb, var(--rr-ink) 38%, transparent); }
+.rr-pcell.rr-sel .rr-pfill { background: var(--rr-ink); }
+.rr-pcell.rr-plain { color: var(--muted); font-size: 14px; text-align: right; }
 
-/* 3. How it ends. */
-.rr-ends { display: grid; grid-template-columns: max-content minmax(140px, 1fr) minmax(140px, 1fr); gap: 0 30px; align-items: center; }
+/* End state. */
+.rr-ends { display: grid; gap: 0 30px; align-items: center; }
 .rr-ename { padding: 12px 0; font-size: 14px; } .rr-ename.rr-sel { font-weight: 600; } .rr-ename.rr-ref { color: var(--muted); }
 .rr-share { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 12px 0; }
 .rr-rest { flex-basis: 100%; color: var(--muted); font-size: 12px; }
 
-.rr-taskhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px; margin: 0 0 6px; }
+.rr-taskhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px; margin: 0 0 10px; }
+.rr-taskhead b { font-weight: 600; }
 .rr-taskhead .rr-id { color: var(--faint); font-family: var(--mono); font-size: 13px; }
 .rr-nav { margin-left: auto; display: flex; gap: 6px; }
 .rr-btn { font: inherit; font-size: 13px; padding: 4px 11px; border-radius: 6px; border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer; }
@@ -80,10 +87,10 @@
 .rr-end.rr-ok b { color: var(--rr-same); }
 .rr-end b { font-weight: 650; } .rr-end div { color: var(--muted); font-family: var(--mono); font-size: 12px; }
 .rr-none { color: var(--faint); align-self: center; font-size: 13px; }
-.rr-full { margin-top: 22px; }
+.rr-full { margin-top: 22px; } .rr-note + .rr-full { margin-top: 10px; }
 .rr-full summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 .rr-full pre { white-space: pre-wrap; font: 12.5px/1.5 var(--mono); color: var(--muted); margin: 10px 0 0; }
 .rr-foot { color: var(--faint); font-size: 12.5px; margin: 40px 0 0; max-width: 80ch; }
-@media (max-width: 700px) { .rr-ends { grid-template-columns: max-content minmax(0, 1fr); } .rr-ends > :nth-child(3n) { grid-column: 2; } .rr-mrow { grid-template-columns: minmax(80px, 9em) minmax(30px, 1fr) max-content; } }
+@media (max-width: 700px) { .rr-ends, .rr-perf { overflow-x: auto; } .rr-perf { gap: 0 16px; } }
 .rr-mark { width: 22px; height: 4px; border-radius: 2px; background: var(--rr-same); }
 .rr-mark.rr-m-back { opacity: 0.5; } .rr-mark.rr-m-off { background: var(--rr-off); }

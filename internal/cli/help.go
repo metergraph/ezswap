@@ -80,6 +80,10 @@ The map (map, estimate --map)
                            same actions, decisions and findings, whatever
                            is offered next (the default for rerun). Or a
                            sentence of your own. Changing it judges again.
+  --close-percent N        rerun, report: a model that ends more tasks
+                           differently than a second run of the recorded
+                           model is still called close when that is at most
+                           N percent of its tasks. Default 25; 0 for never.
   Names are kept in ezswap-parts.json beside the trace file. Edit a name
   there to rename a part; give two parts one name to merge them.
 

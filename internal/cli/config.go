@@ -49,7 +49,7 @@ func configKeys(command string, mapMode bool) []string {
 		keys = append(keys, "sample")
 	case command == "rerun":
 		// A rerun runs the agent, not replays: it takes its own settings.
-		return []string{"models", "effects", "upstream", "port", "out", "command", "baseline", "no-noise-floor", "judge", "judge-question"}
+		return []string{"models", "effects", "upstream", "port", "out", "command", "baseline", "no-noise-floor", "judge", "judge-question", "close-percent"}
 	default:
 		return nil
 	}

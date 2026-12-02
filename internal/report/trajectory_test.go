@@ -1,6 +1,8 @@
 package report
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/metergraph/ezswap/internal/types"
@@ -127,5 +129,32 @@ func TestARunThatStopsBeforeAnAnswerIsNotACleanEnding(t *testing.T) {
 	}
 	if got.Summary[0].Endings[EndAnswer] != 2 {
 		t.Errorf("the recording's endings: %v", got.Summary[0].Endings)
+	}
+}
+
+func TestRerunVerdictCloseUsesTheSetShare(t *testing.T) {
+	// 12 tasks. The recorded model run again ends all the same; the other
+	// pass ends 6 differently: beyond noise, and half its tasks.
+	tr := &Trajectories{Arms: []TrajArm{{ID: "recorded", Baseline: true}, {ID: "again", Again: true}, {ID: "t1", Label: "small"}}}
+	for i := 0; i < 12; i++ {
+		tr.Tasks = append(tr.Tasks, TrajTask{ID: fmt.Sprint(i), Runs: map[string]*Trajectory{
+			"recorded": {Same: true, Finished: true}, "again": {Same: true, Finished: true}, "t1": {Same: i >= 6, Finished: true},
+		}})
+	}
+	tr.Summary = []TrajSummary{{Arm: tr.Arms[0], Ran: 12, Same: 12}, {Arm: tr.Arms[1], Ran: 12, Same: 12}, {Arm: tr.Arms[2], Ran: 12, Same: 6}}
+	kind := func(percent *float64) string {
+		tr.ClosePercent = percent
+		rerunVerdicts(tr)
+		return tr.Summary[2].Kind
+	}
+	half, none := 50.0, 0.0
+	if got := kind(nil); got != VerdictDiffers {
+		t.Errorf("at the default 25%%, 6 of 12 is %q", got)
+	}
+	if got := kind(&half); got != VerdictClose || !strings.Contains(tr.Summary[2].Verdict, "within the 50% counted as close") {
+		t.Errorf("at 50%%, 6 of 12 is %q: %s", got, tr.Summary[2].Verdict)
+	}
+	if got := kind(&none); got != VerdictDiffers {
+		t.Errorf("at 0%%, nothing is close: %q", got)
 	}
 }

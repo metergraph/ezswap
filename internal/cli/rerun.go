@@ -20,7 +20,9 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -174,9 +176,25 @@ func (s *session) rerun(command []string) (outcome, error) {
 		ctx, stop = signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 	}
+	closeShare, closeGiven, err := s.closePercent()
+	if err != nil {
+		return outcome{}, err
+	}
+	// How many calls a pass is expected to make, for its progress bar: the
+	// recording's count, or the first pass's when there is no recording.
+	expect := 0
+	if haveBaseline {
+		if calls, err := adapters.ReadTraces(baseline, adapters.ReadTracesOptions{}); err == nil {
+			expect = len(calls)
+		}
+	}
 	for _, p := range passes {
-		if err := s.rerunPassOnce(ctx, p, command, upstream, port); err != nil {
+		made, err := s.rerunPassOnce(ctx, p, command, upstream, port, expect)
+		if err != nil {
 			return outcome{}, err
+		}
+		if expect == 0 {
+			expect = made
 		}
 	}
 
@@ -232,6 +250,10 @@ func (s *session) rerun(command []string) (outcome, error) {
 		now = s.io.Now
 	}
 	t.CreatedAt, t.Tool = now().UTC().Format(time.RFC3339), "ezswap "+Version
+	if closeGiven {
+		t.ClosePercent = &closeShare
+		report.Derive(t)
+	}
 	if judgeKey != "" {
 		s.judgeRerun(ctx, t, judgeKey)
 	}
@@ -306,14 +328,36 @@ func upstreamHost(upstream string) string {
 	return u.Scheme + "://" + u.Host
 }
 
+// closePercent is --close-percent: from the command line, or from the
+// rerun settings of the settings file in this folder.
+func (s *session) closePercent() (float64, bool, error) {
+	text, given := s.v.str("close-percent")
+	if !given {
+		peek := s.quiet(s.v.clone())
+		peek.io.Cwd = s.io.Cwd
+		_, _, _ = peek.applyConfig("rerun")
+		text, given = peek.v.str("close-percent")
+	}
+	if !given {
+		return 0, false, nil
+	}
+	n, err := strconv.ParseFloat(strings.TrimSuffix(strings.TrimSpace(text), "%"), 64)
+	if err != nil || n < 0 || n > 100 {
+		return 0, false, usagef("--close-percent is a percentage of tasks from 0 to 100, such as 25.")
+	}
+	return n, true, nil
+}
+
 // rerunPassOnce starts the recorder, runs the command once and stops it.
-func (s *session) rerunPassOnce(ctx context.Context, p rerunPass, command []string, upstream string, port int) error {
+// On a terminal it draws the pass as it goes: a bar that fills as the calls
+// come in, against the expect calls a pass should make (0: not known).
+func (s *session) rerunPassOnce(ctx context.Context, p rerunPass, command []string, upstream string, port int, expect int) (int, error) {
 	name := p.model
 	if name == "" {
 		name = "the agent's own model"
 	}
 	if err := os.MkdirAll(p.dir, 0o700); err != nil {
-		return &cliError{ExitError, "rerun_failed", "Could not create " + s.shownPath(p.dir) + "."}
+		return 0, &cliError{ExitError, "rerun_failed", "Could not create " + s.shownPath(p.dir) + "."}
 	}
 	// Each pass starts from an empty file: an earlier rerun's calls are not
 	// this one's.
@@ -321,13 +365,13 @@ func (s *session) rerunPassOnce(ctx context.Context, p rerunPass, command []stri
 	live, stop := context.WithCancel(ctx)
 	defer stop()
 	ready := make(chan string, 1)
-	calls := 0
+	var calls atomic.Int64
 	done := make(chan error, 1)
 	go func() {
 		_, err := record.Run(live, record.Options{
 			Upstream: upstream, Port: port, OutDir: p.dir, Model: p.model,
 			Ready:  func(address string) { ready <- address },
-			Events: func(e record.Event) { calls++ },
+			Events: func(e record.Event) { calls.Add(1) },
 		})
 		done <- err
 	}()
@@ -338,9 +382,41 @@ func (s *session) rerunPassOnce(ctx context.Context, p rerunPass, command []stri
 		if err == nil {
 			err = context.Canceled
 		}
-		return &cliError{ExitError, "rerun_failed", "The recorder did not start: " + sentence(err.Error())}
+		return 0, &cliError{ExitError, "rerun_failed", "The recorder did not start: " + sentence(err.Error())}
 	}
 	started := time.Now()
+	label := term.CleanLine(name)
+	line := func(finished bool) string {
+		made := int(calls.Load())
+		bar := ""
+		if expect > 0 && s.io.StderrTTY && !s.asJSON {
+			filled := min(made, expect-1)
+			if finished {
+				filled = expect
+			}
+			bar = progressBar(filled, expect, 20, s.display().ascii) + "  "
+		}
+		return fmt.Sprintf("  %-34s %s%s in %s", label, bar, plural(made, "call"), time.Since(started).Round(time.Second))
+	}
+	drawn := make(chan struct{})
+	if s.io.StderrTTY && !s.asJSON {
+		go func() {
+			defer close(drawn)
+			tick := time.NewTicker(150 * time.Millisecond)
+			defer tick.Stop()
+			for {
+				fmt.Fprint(s.io.Stderr, "\r"+line(false)+"\x1b[K")
+				select {
+				case <-live.Done():
+					fmt.Fprint(s.io.Stderr, "\r\x1b[K")
+					return
+				case <-tick.C:
+				}
+			}
+		}()
+	} else {
+		close(drawn)
+	}
 	cmd := exec.CommandContext(live, command[0], command[1:]...)
 	cmd.Dir = s.io.Cwd
 	cmd.Env = append(os.Environ(), "EZSWAP_MODEL="+p.model, "EZSWAP_BASE_URL=http://"+address+"/v1")
@@ -349,15 +425,29 @@ func (s *session) rerunPassOnce(ctx context.Context, p rerunPass, command []stri
 	runErr := cmd.Run()
 	stop()
 	<-done
+	<-drawn
 	if runErr != nil {
 		tail := strings.Split(strings.TrimSpace(output.String()), "\n")
 		if len(tail) > 6 {
 			tail = tail[len(tail)-6:]
 		}
-		return &cliError{ExitError, "rerun_failed", "The agent's command failed on " + name + ": " + sentence(runErr.Error()) + "\n" + strings.Join(tail, "\n")}
+		return 0, &cliError{ExitError, "rerun_failed", "The agent's command failed on " + name + ": " + sentence(runErr.Error()) + "\n" + strings.Join(tail, "\n")}
 	}
-	s.say(fmt.Sprintf("  %-34s %s in %s", term.CleanLine(name), plural(calls, "call"), time.Since(started).Round(time.Second)))
-	return nil
+	s.say(line(true))
+	return int(calls.Load()), nil
+}
+
+// progressBar is done of total as a bar width cells wide.
+func progressBar(done, total, width int, ascii bool) string {
+	full, empty := "█", "░"
+	if ascii {
+		full, empty = "#", "-"
+	}
+	filled := 0
+	if total > 0 {
+		filled = max(0, min(width, done*width/total))
+	}
+	return strings.Repeat(full, filled) + strings.Repeat(empty, width-filled)
 }
 
 // explainRerun is the rerun as a table: one row per pass.
@@ -427,6 +517,14 @@ func readRerunFile(path string) *report.Trajectories {
 // reportRerun prints a rerun again, with --html writes its page, and on a
 // terminal opens the view.
 func (s *session) reportRerun(t *report.Trajectories, file string) (outcome, error) {
+	// The share counted as close is read when the result is opened, so the
+	// settings file can change it without another rerun.
+	if n, given, err := s.closePercent(); err != nil {
+		return outcome{}, err
+	} else if given {
+		t.ClosePercent = &n
+		report.Derive(t)
+	}
 	htmlPath := ""
 	if !s.interactive() || s.asJSON {
 		s.say(explainRerun(t, s.display().ascii))

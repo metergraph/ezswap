@@ -69,7 +69,7 @@ func TestPassesThenOneTasksPaths(t *testing.T) {
 	}
 	text := frame(s)
 	for _, want := range []string{
-		"agent, run again on each model", "end state: page", "1 Path    2 Cost    3 Finish",
+		"agent, run again on each model", "end state: page", "1 Path    2 Performance    3 Finish",
 		"Does it take the same path?", "TURN 1", "TURN 2", "SAME END STATE", "the recorded path",
 		"big (recorded)", "big again", "2 of 2", "small", "1 of 2",
 		"small against the recording", "stayed on the path, same end  1 of 2 tasks", "ended differently             1 of 2 tasks",
@@ -96,13 +96,19 @@ func TestPassesThenOneTasksPaths(t *testing.T) {
 		t.Error("r does not start the reveal again")
 	}
 	text = frame(press(s, "2"))
-	for _, want := range []string{"What does a task take?", "TURNS", "P95", "2.5", "$0.0002", "cost", "−90%", "took more turns               1 of 2 tasks"} {
+	for _, want := range []string{"Where does each model land?", "SAME END STATE", "100% ┤", "● small", "cost per task", "top right is best",
+		"What does a task take?", "TURNS", "P95", "2.5", "$0.0002", "cost −90%", "more turns on 1 of 2"} {
 		if !strings.Contains(text, want) {
-			t.Errorf("the cost panel lacks %q:\n%s", want, text)
+			t.Errorf("the performance panel lacks %q:\n%s", want, text)
 		}
 	}
+	// Too short for the chart: the table, and the chosen pass in full.
+	short := Render(Resize(press(s, "2"), 120, 22), Screen{Columns: 120, Rows: 22, Paint: term.PlainPaint()})
+	if strings.Contains(short, "Where does each model land?") || !strings.Contains(short, "cost                          −90%") {
+		t.Errorf("a short screen:\n%s", short)
+	}
 	text = frame(press(s, "tab", "tab"))
-	for _, want := range []string{"Does it finish, and say the same thing?", "ENDED WITH AN ANSWER", "ANSWER SAYS THE SAME", "answer says something else    1 of 2 judged"} {
+	for _, want := range []string{"Does it finish, and say the same thing?", "ENDED WITH AN ANSWER", "ANSWER SAYS THE SAME", "answer says something else    1 of 2 judged", "To ask something else, set judge-question in ezswap.yaml."} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the finish panel lacks %q:\n%s", want, text)
 		}
@@ -117,8 +123,8 @@ func TestPassesThenOneTasksPaths(t *testing.T) {
 	}
 	text = frame(s)
 	for _, want := range []string{
-		"Task 2 of 2", "My key leaked.", "page + lookup → answer", "= same end state",
-		"lookup → search → answer", "≠ never did page (rule 1)", "small   3 turns", "search  id A-1",
+		"Task 2 of 2", "My key leaked.", "TURN 1", "TURN 3", "TURNS  TOKENS", "= same end state",
+		"≠ never did page (rule 1)", "small   3 turns", "search  id A-1",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("task lacks %q:\n%s", want, text)
@@ -142,5 +148,38 @@ func TestPassesThenOneTasksPaths(t *testing.T) {
 	}
 	if s = press(s, "escape"); !s.Quit {
 		t.Error("escape on the passes does not quit")
+	}
+}
+
+func TestVerdictMarksAndSentences(t *testing.T) {
+	c := ctx{p: term.PlainPaint(), w: 100}
+	for _, tc := range []struct {
+		sum  report.TrajSummary
+		want string
+	}{
+		{report.TrajSummary{Arm: report.TrajArm{Baseline: true}}, " "},
+		{report.TrajSummary{Arm: report.TrajArm{Again: true}}, "○"},
+		{report.TrajSummary{Kind: report.VerdictClose}, "●"},
+		{report.TrajSummary{Kind: report.VerdictSwitch}, "✓"},
+		{report.TrajSummary{Kind: report.VerdictDiffers}, "✕"},
+		{report.TrajSummary{}, "?"},
+	} {
+		if got := verdictMark(c, tc.sum); got != tc.want {
+			t.Errorf("verdictMark(%+v) = %q, want %q", tc.sum.Arm, got, tc.want)
+		}
+	}
+	got := sentences("Same outcome: done, decided? Tone and length do not matter. No stop")
+	if len(got) != 3 || got[0] != "Same outcome: done, decided?" || got[2] != "No stop" {
+		t.Errorf("sentences: %q", got)
+	}
+}
+
+func TestTOpensTheTasks(t *testing.T) {
+	s := NewState(data(), 120, 34)
+	if got := press(s, "t"); got.View != ViewTask {
+		t.Errorf("t: view %d", got.View)
+	}
+	if !strings.Contains(frame(s), "t tasks") {
+		t.Error("the footer does not name the key")
 	}
 }

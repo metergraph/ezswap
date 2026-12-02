@@ -2,6 +2,7 @@ package report
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -17,6 +18,9 @@ const (
 	VerdictSwitch = "switch"
 	// Behaves like it in some places and not in others.
 	VerdictPartly = "partly"
+	// A rerun only: ends more tasks differently than a second run of the
+	// recorded model does, but no more than the share set as close.
+	VerdictClose = "close"
 	// Differs everywhere it could be compared.
 	VerdictDiffers = "differs"
 	// Nothing could be compared.
@@ -119,8 +123,13 @@ func rerunVerdicts(t *Trajectories) {
 			again = &t.Arms[i]
 		}
 	}
+	closeShare := DefaultClosePercent
+	if t.ClosePercent != nil {
+		closeShare = *t.ClosePercent
+	}
 	for i := range t.Summary {
 		s := &t.Summary[i]
+		s.Kind, s.Verdict = "", ""
 		if s.Arm.Baseline || s.Ran == 0 {
 			continue
 		}
@@ -149,6 +158,9 @@ func rerunVerdicts(t *Trajectories) {
 		switch {
 		case differ == 0:
 			s.Kind, s.Verdict = VerdictSwitch, "A candidate to switch: every task ended in the same state."
+		case PairedTest(onlyPass, onlyAgain) && float64(differ)*100 <= closeShare*float64(s.Ran):
+			s.Kind = VerdictClose
+			s.Verdict = fmt.Sprintf("Close, not like-for-like: it ends %d of %d tasks differently, more than a second run of the recorded model does, and within the %s%% counted as close.", differ, s.Ran, strconv.FormatFloat(closeShare, 'f', -1, 64))
 		case PairedTest(onlyPass, onlyAgain):
 			s.Kind = VerdictDiffers
 			s.Verdict = fmt.Sprintf("Not a like-for-like swap: it ends %d of %d tasks differently, more than a second run of the recorded model does.", differ, s.Ran)

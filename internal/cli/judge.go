@@ -310,7 +310,7 @@ func (s *session) judgeRerun(ctx context.Context, t *report.Trajectories, key st
 	showProgress := s.io.StderrTTY && !s.asJSON
 	if showProgress {
 		options.OnProgress = func(done, total int) {
-			fmt.Fprintf(s.io.Stderr, "\r  judged %d/%d pairs   ", done, total)
+			fmt.Fprintf(s.io.Stderr, "\r  %-34s %s  %d of %d pairs   ", "comparing final answers", progressBar(done, total, 20, s.display().ascii), done, total)
 		}
 	}
 	verdicts := judge.Judge(ctx, pairs, options)
