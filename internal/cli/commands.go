@@ -826,6 +826,9 @@ func (s *session) report(file string) (outcome, error) {
 	if _, given := s.v.str("out"); given {
 		return outcome{}, usagef("report reads a run file and writes none, so it takes no --out. To save a page, use --html.")
 	}
+	if t := readRerunFile(file); t != nil {
+		return s.reportRerun(t, file)
+	}
 	r, err := readRunFile(file)
 	if err != nil {
 		return outcome{}, err

@@ -399,35 +399,31 @@ on two turns. Each step keeps its turn number and its run's length.
 ### Reading an agent's map
 
 The explorer and the HTML page (`--html`, or `o` in the explorer) open on
-the agent, and answer three questions in order.
+the agent. Everything on them is one measure: how often a model did what
+the recording did.
 
-- **Which model makes the agent's decisions?** One row per model, the best
-  first: the cost of a run against production's, the runs where every
-  decision matched the recording, and a bar of every run by how many turns
-  differed. A tick marks where production's own rerun lands: a model at or
-  past the tick is within noise.
-- **Where does the chosen model decide differently?** By turn: how many
-  runs have left the recorded path after each. And by what the recording
-  did at that turn: `page_security 12 of 13` says which decision to fix a
-  prompt for, or keep on the current model.
-- **What does that look like?** One run. The recorded turns, and the
-  model's action at each, naming the difference: `no page_security`,
-  `different priority`, `answered, no tool call`. The
-  page draws the model as a line that drops a level at each such turn; the
-  explorer steps it to the right.
+- **Which model?** One row per model, the best first: the cost of a run
+  against production's, and the runs it did the same way, `29 of 48`. A run
+  counts when every turn in it matched. The last row is production's own
+  model run again, which is what no change scores.
+- **Where?** For the chosen model, the turns it did the same at, by what
+  the recording did there: `page_security 1 of 13` beside `11 of 13` for
+  the rerun. That says which decision to fix a prompt for, or keep on the
+  current model.
+- **Show me.** One run: what the recording did at each turn, and beside it
+  what the model did at that turn, or `= the same`.
+
+Each turn is compared on its own, from the recorded history. Nothing
+carries over from one turn to the next.
+
+- **What counts as the same:** the same tools with the same decisions, or
+  an answer where the recording answered. An answer in other words is the
+  same unless you ask to count it (the page's checkbox, `t` in the
+  explorer), since production's own rerun rewords its answers too.
 
 In the explorer, up and down choose a model, enter opens its runs, left and
-right step through them, `n` goes to the next run that differs, `t` counts
-reworded answers, and `g` shows the grid of parts.
-
-- **A level is a count, not a path.** Each turn is replayed from the
-  recorded history, so a model that differs at turn 1 and matches at turn 2
-  stays one level down. It did not rejoin anything.
-- **What counts as different:** other tools, a different argument that is a
-  decision, or an answer where a tool was called (and the reverse). An
-  answer a judge called different counts only when you ask for it (the
-  page's checkbox, `t` in the explorer), since production's own rerun often
-  fails that test.
+right step through them, `n` goes to the next run that differs, and `g`
+shows the grid of parts.
 
 ### What is compared in a step
 

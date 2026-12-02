@@ -22,8 +22,9 @@ through three steps, and first asks which to start at:
    choose.
 3. **Map.** The spend confirmation, the progress and the map explorer.
 
-Start at Analyze with a trace file you already have, or at Map to open a
-finished `run.json`. Every step is also a command of its own, below.
+After Record it asks what to do with the recording: Rerun, which runs your
+agent again on other models (see [Rerun](rerun.md)), or Analyze. Start at
+Rerun or Analyze directly, or open a finished `run.json` or `rerun.json`. Every step is also a command of its own, below.
 Without a terminal it prints the help.
 
 The first time, the workflow asks whether to share anonymous usage. It is

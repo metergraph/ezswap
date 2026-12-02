@@ -493,5 +493,9 @@
     app.appendChild(el("div", { class: "foot" }, [el("p", { text: DATA.footer })]));
   }
 
-  if (DATA.kind === "map") renderMap(); else renderRun();
+  if (DATA.kind === "rerun") {
+    app.appendChild(themeButton());
+    app.appendChild(el("h1", { text: (DATA.agent || "The agent") + ", run again on each model" }));
+    ezswapRerun(app, DATA);
+  } else if (DATA.kind === "map") renderMap(); else renderRun();
 })();

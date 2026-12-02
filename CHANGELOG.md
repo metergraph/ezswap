@@ -7,6 +7,15 @@ may change the command line or the `run.json` format.
 
 ## Unreleased
 
+- `ezswap rerun --models LIST -- <command>` runs your agent again through
+  the recorder, once per model, by rewriting the model name in each
+  request. It compares every task with the recording: whether it ended in
+  the same state (the same calls to the tools named with `--effects`), and
+  the turns, tokens, cost and time it took. Each model takes its own path,
+  so a task can take more or fewer turns than it did when recorded. The
+  agent's tools run for real on every pass. On a terminal it ends in an
+  interactive view of the passes and of each task's paths, and the guided
+  workflow offers it on its first screen. See `docs/rerun.md`.
 - `map` replays agent steps. A call that offers tools, or whose conversation
   holds tool calls and results, is replayed with its recorded history and
   the same tools, and compared on its next action: the tools called and
@@ -16,10 +25,10 @@ may change the command line or the `run.json` format.
   `docs/sensitivity-map.md`.
 - For an agent, `map` samples whole runs: `--per-part N` is the latest N
   runs, every step of each. The HTML page and the explorer open on the
-  agent: which model makes its decisions (runs where every decision matched
-  the recording, beside the cost of a run and production's own rerun),
-  where the chosen model decides differently, by turn and by recorded
-  decision, and one run turn by turn. The grid of parts is one key away
+  agent, in one measure: the runs each model did the same way as the
+  recording, beside the cost of a run and production's own model run
+  again; the turns the chosen model did the same at, by what the recording
+  did there; and one run turn by turn. The grid of parts is one key away
   (`g`) in the explorer and folded at the foot of the page.
 - The guided workflow no longer stops with "--upstream is for record" when
   a map is run straight after recording.

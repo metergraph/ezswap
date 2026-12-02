@@ -252,6 +252,9 @@ type session struct {
 	configPath string
 	// The guided workflow's step, shown in a screen's title, or "".
 	step string
+	// Where the guided workflow's recorder forwarded calls, for a rerun
+	// that follows it.
+	recordedUpstream string
 	// What the command did, for the event sent if telemetry is on.
 	event telemetry.Event
 }
@@ -400,6 +403,8 @@ func Main(args []string, o IO) int {
 				return outcome{}, usagef("record takes no file.")
 			}
 			return s.record()
+		case "rerun":
+			return s.rerun(rest)
 		case "report":
 			file, err := needFile("run.json")
 			if err != nil {

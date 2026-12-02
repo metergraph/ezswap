@@ -47,6 +47,9 @@ func configKeys(command string, mapMode bool) []string {
 		keys = append(keys, configMap...)
 	case command == "estimate":
 		keys = append(keys, "sample")
+	case command == "rerun":
+		// A rerun runs the agent, not replays: it takes its own settings.
+		return []string{"models", "effects", "upstream", "port", "out", "command", "baseline", "no-noise-floor"}
 	default:
 		return nil
 	}
@@ -69,8 +72,6 @@ var configNever = map[string]string{
 	"ascii":          "",
 	"color":          "",
 	"no-color":       "",
-	"upstream":       "record takes no settings file",
-	"port":           "record takes no settings file",
 	"fresh":          "record takes no settings file",
 }
 
@@ -81,7 +82,7 @@ func (s *session) applyConfig(command string) ([]string, string, error) {
 	keys := configKeys(command, s.v.bool("map"))
 	if keys == nil {
 		if named || s.v.bool("no-config") {
-			return nil, "", usagef("--config and --no-config are for estimate, map and run.")
+			return nil, "", usagef("--config and --no-config are for estimate, map, run and rerun.")
 		}
 		return nil, "", nil
 	}

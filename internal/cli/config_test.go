@@ -64,14 +64,14 @@ func TestSettingsFileByPathAndForMapRun(t *testing.T) {
 func TestSettingsFileRefusals(t *testing.T) {
 	file := writePartTraces(t, partSpec{name: "classify", count: 12})
 	for text, want := range map[string]string{
-		"modles: x\n":                `"modles" is not a setting`,
-		"yes: true\n":                `yes cannot be set in a settings file; confirm spending on the command line`,
-		"json: true\n":               `json cannot be set`,
-		"judge: please\n":            `judge takes true or false`,
-		"per-part: [1, 2]\n":         `per-part takes a single value`,
-		"models: [a, 3]\n":           `models takes a list of text`,
-		"models: [unclosed\n":        `is not valid YAML`,
-		"upstream: https://x.test\n": `record takes no settings file`,
+		"modles: x\n":         `"modles" is not a setting`,
+		"yes: true\n":         `yes cannot be set in a settings file; confirm spending on the command line`,
+		"json: true\n":        `json cannot be set`,
+		"judge: please\n":     `judge takes true or false`,
+		"per-part: [1, 2]\n":  `per-part takes a single value`,
+		"models: [a, 3]\n":    `models takes a list of text`,
+		"models: [unclosed\n": `is not valid YAML`,
+		"fresh: true\n":       `record takes no settings file`,
 	} {
 		dir := t.TempDir()
 		writeConfig(t, dir, text)
@@ -86,7 +86,7 @@ func TestSettingsFileRefusals(t *testing.T) {
 	if out := cli(t, args("demo", "--map"), inDir(dir), nil); out.code != ExitOK {
 		t.Errorf("demo read the file: %d %s", out.code, out.stderr)
 	}
-	if out := cli(t, args("demo", "--config", "x.yaml"), nil, nil); out.code != ExitUsage || !strings.Contains(out.stderr, "--config and --no-config are for estimate, map and run") {
+	if out := cli(t, args("demo", "--config", "x.yaml"), nil, nil); out.code != ExitUsage || !strings.Contains(out.stderr, "--config and --no-config are for estimate, map, run and rerun") {
 		t.Errorf("demo --config: %d %s", out.code, out.stderr)
 	}
 	if out := cli(t, args("estimate", file, "--config", "missing.yaml"), inDir(dir), nil); out.code != ExitUsage || !strings.Contains(out.stderr, "Could not read") {

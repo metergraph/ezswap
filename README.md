@@ -84,6 +84,38 @@ ezswap estimate ezswap-out/traces.jsonl --map --models openai/gpt-5-mini
 ezswap map ezswap-out/traces.jsonl --models openai/gpt-5-mini --html map.html
 ```
 
+## Run your agent on another model
+
+An agent takes its own path on each model, so the question is where it ends
+up and what it took to get there. `rerun` runs your agent again, once per
+model, and compares every task.
+
+1. **Send your agent's model calls through the recorder.** Set its base URL
+   to `http://127.0.0.1:8787/v1`, and send one `X-Ezswap-Trace` header value
+   per task so tasks can be matched.
+2. **Record a run on the model you use now.**
+
+   ```sh
+   ezswap record --upstream https://api.openai.com   # then run your agent, then q
+   ```
+
+3. **Run it again on the models you are considering.** `--effects` names the
+   tools that change something.
+
+   ```sh
+   ezswap rerun --models openai/gpt-5-mini,anthropic/claude-haiku-5.5 \
+     --effects issue_refund,escalate -- python agent.py
+   ```
+
+4. **Read the result.** One row per model: the tasks that ended in the same
+   state as the recording, and the turns, tokens, cost and time per task.
+   Open a task to see each model's own path.
+
+Your agent's tools run for real on every pass, so point it at a test
+environment. If they cannot be run again, `map` replays each recorded turn
+on its own and runs no tool. See
+[Rerun](https://github.com/metergraph/ezswap/blob/main/docs/rerun.md).
+
 ## Reading the map
 
 ```sh
@@ -330,6 +362,7 @@ lists every boundary ezswap keeps.
 ## Documentation
 
 - [The sensitivity map](https://github.com/metergraph/ezswap/blob/main/docs/sensitivity-map.md): parts, what is compared, the label's rule and its limits.
+- [Rerun](https://github.com/metergraph/ezswap/blob/main/docs/rerun.md): running an agent again on other models, end states, and its limits.
 - [Recording](https://github.com/metergraph/ezswap/blob/main/docs/record.md): the local proxy, SDK settings, what is written and its limits.
 - [Command line](https://github.com/metergraph/ezswap/blob/main/docs/cli.md): commands, options, endpoints, spend and exit codes.
 - [Trace formats](https://github.com/metergraph/ezswap/blob/main/docs/trace-format.md): what each input format must carry, and how parts are named.

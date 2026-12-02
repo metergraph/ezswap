@@ -60,6 +60,9 @@ var options = map[string]optionKind{
 	"upstream":         stringOption,
 	"fresh":            boolOption,
 	"port":             stringOption,
+	"baseline":         stringOption,
+	"command":          stringOption,
+	"effects":          listOption,
 	"help":             boolOption,
 	"version":          boolOption,
 }

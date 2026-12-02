@@ -67,9 +67,9 @@ func TestAnAgentOpensOnItsModelsBestFirst(t *testing.T) {
 	}
 	text := frame(s)
 	for _, want := range []string{
-		"Which model makes agent's decisions?", "12 runs on production",
-		"careful", "careless", "-60%", "-90%", "production rerun: 12",
-		"Where careful decides differently", "AFTER TURN", "RECORDED ACTION",
+		"Which model makes agent's decisions?", "RUNS DONE THE SAME WAY AS PRODUCTION",
+		"careful", "careless", "-60%", "-90%", "production again", "12 of 12", "0 of 12",
+		"careful, by what production did", "every turn", "24 of 24",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("frame lacks %q:\n%s", want, text)
@@ -78,10 +78,10 @@ func TestAnAgentOpensOnItsModelsBestFirst(t *testing.T) {
 	if strings.Index(text, "careful") > strings.Index(text, "careless") {
 		t.Error("the model that keeps more runs on the path is not first")
 	}
-	// The other model, and what it changes: every lookup, half the answers.
+	// The other model, by decision: no lookup the same, half the answers.
 	s = press(s, "down")
 	text = frame(s)
-	for _, want := range []string{"Where careless decides differently", "12 of 12", "6 of 12"} {
+	for _, want := range []string{"careless, by what production did", "6 of 24", "0 of 12", "6 of 12"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("frame lacks %q:\n%s", want, text)
 		}
@@ -95,7 +95,7 @@ func TestAnAgentsRunsAndTheGrid(t *testing.T) {
 		t.Fatalf("view %d, run %d", s.View, s.Run)
 	}
 	text := frame(s)
-	for _, want := range []string{"careless on run 1 of 12", "run-00", "2 of 2 turns off", "Where is order A-1?", "refund", "no lookup; added refund", "called a tool, no answer"} {
+	for _, want := range []string{"careless on run 1 of 12", "run-00", "0 of 2 turns the same", "Where is order A-1?", "refund  id A-1, amount 20", "lookup  id A-1"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("frame lacks %q:\n%s", want, text)
 		}
@@ -103,7 +103,7 @@ func TestAnAgentsRunsAndTheGrid(t *testing.T) {
 	if s = press(s, "left"); s.Run != 11 {
 		t.Errorf("left from the first run: %d", s.Run)
 	}
-	if text := frame(s); !strings.Contains(text, "1 of 2 turns off") {
+	if text := frame(s); !strings.Contains(text, "1 of 2 turns the same") || !strings.Contains(text, "= the same") {
 		t.Errorf("a run with one turn different:\n%s", text)
 	}
 	if s = press(s, "n"); s.Run != 0 {

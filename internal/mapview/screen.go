@@ -16,6 +16,9 @@ import (
 // Colours of the labels, as the HTML page draws them in its dark theme.
 const (
 	beyondHue = "#f08a60"
+	// sameHue is the logo's green: on an agent's screens it marks what
+	// matched the recording.
+	sameHue   = "#60AC98"
 	withinHue = "#7cc9a0"
 	accentHue = "#8aa8ff"
 )

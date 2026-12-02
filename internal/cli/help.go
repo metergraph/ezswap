@@ -20,6 +20,7 @@ Usage
   ezswap estimate <traces> --models LIST [--map] [options]
   ezswap map <traces> --models LIST [options]
   ezswap run <traces> --models LIST [options]
+  ezswap rerun --models LIST [--effects LIST] -- COMMAND
   ezswap report <run.json> [--no-interactive] [--explain]
   ezswap judge <run.json>
   ezswap telemetry [on|off]
@@ -36,6 +37,12 @@ Commands
              With --map, list the parts of the app and price a map.
   map        Replay a sample of every part of the app and print which parts
              change beyond what a rerun of production's own model does.
+  rerun      Run your agent again through the recorder, once per model, and
+             compare every task: whether it ended in the same state, and the
+             turns, tokens, cost and time it took. The agent's tools run for
+             real on every pass. --effects names the tools that change
+             something; a task ends in the same state when the same calls
+             were made to them. Writes <out>/rerun.json and rerun.html.
   run        Estimate, confirm, replay, write run.json and print the report.
   report     Explore a run.json in the terminal: tabs for fields, the noise
              floor and every call. Prints the report when not interactive.

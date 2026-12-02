@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/metergraph/ezswap/internal/core"
 	"github.com/metergraph/ezswap/internal/report"
 	"github.com/metergraph/ezswap/internal/report/term"
 )
@@ -108,89 +107,118 @@ func reduceRun(s State, key Key) State {
 	return s
 }
 
-// barChars are a run bar's cells: same, then 1, 2 and 3 or more turns
-// different; and the tick that marks the rerun.
-func barChars(c ctx) ([4]string, string) {
+// sameBar is `same` of `of` as a bar: green for the share that matched the
+// recording, shade for the rest. Every bar on an agent's screens is this one.
+func sameBar(c ctx, same, of, width int, quiet bool) string {
+	fill, rest := "█", "░"
 	if c.ascii {
-		return [4]string{"=", "-", "+", "#"}, "|"
-	}
-	return [4]string{"█", "░", "▒", "█"}, "┆"
-}
-
-// runBar is the runs of one model as a bar `width` cells wide, the rerun's
-// count marked by a tick.
-func runBar(c ctx, spread [4]int, total, width int, tick *int) string {
-	chars, mark := barChars(c)
-	cells := make([]int, 0, width)
-	// Largest-remainder rounding, so the cells sum to the width.
-	used := 0
-	type share struct{ level, cells, rest int }
-	shares := make([]share, 4)
-	for level, n := range spread {
-		exact := n * width
-		shares[level] = share{level, exact / max(1, total), exact % max(1, total)}
-		used += shares[level].cells
-	}
-	for used < width {
-		best := 0
-		for i := range shares {
-			if shares[i].rest > shares[best].rest {
-				best = i
-			}
-		}
-		shares[best].cells++
-		shares[best].rest = -1
-		used++
-	}
-	for _, sh := range shares {
-		for k := 0; k < sh.cells; k++ {
-			cells = append(cells, sh.level)
-		}
-	}
-	at := -1
-	if tick != nil && total > 0 {
-		at = min(width-1, *tick*width/total)
-	}
-	var b strings.Builder
-	for i, level := range cells {
-		switch {
-		case i == at:
-			b.WriteString(c.p.Bold(mark))
-		case level == 0:
-			b.WriteString(c.p.Muted(chars[0]))
-		default:
-			b.WriteString(c.p.Hue(beyondHue, chars[level]))
-		}
-	}
-	return b.String()
-}
-
-// shareBar is `off` of `of` as a bar, the rerun's share marked by a tick.
-func shareBar(c ctx, off, of, width int, tick float64, hasTick bool) string {
-	fill, track, mark := "█", "░", "┆"
-	if c.ascii {
-		fill, track, mark = "#", ".", "|"
+		fill, rest = "#", "."
 	}
 	filled := 0
 	if of > 0 {
-		filled = (off*width + of/2) / of
+		filled = (same*width + of/2) / of
 	}
-	at := -1
-	if hasTick {
-		at = min(width-1, int(tick*float64(width)))
+	left, right := strings.Repeat(fill, filled), strings.Repeat(rest, width-filled)
+	if quiet {
+		return c.p.Muted(left + right)
 	}
-	var b strings.Builder
-	for i := 0; i < width; i++ {
-		switch {
-		case i == at:
-			b.WriteString(c.p.Bold(mark))
-		case i < filled:
-			b.WriteString(c.p.Hue(beyondHue, fill))
-		default:
-			b.WriteString(c.p.Muted(track))
+	return c.p.Hue(sameHue, left) + c.p.Muted(right)
+}
+
+// count is "29 of 48", the first number bold.
+func count(c ctx, same, of int) string {
+	return c.p.Bold(term.PadStart(fmt.Sprint(same), 4)) + c.p.Muted(fmt.Sprintf(" of %d", of))
+}
+
+// turnsSame is the turns a model decided the same at, and the turns
+// compared, across every recorded action.
+func turnsSame(m report.RunSummary) (int, int) {
+	same, of := 0, 0
+	for _, a := range m.ByAction {
+		same += a.Of - a.Off
+		of += a.Of
+	}
+	return same, of
+}
+
+// agentLines is the first screen. Everything on it is one measure: how
+// often a model did what the recording did. First by run, one row per model
+// with the recording's own model run again as the last row; then, for the
+// chosen model, by what the recording did at a turn.
+func agentLines(s State, c ctx) []string {
+	runs := s.Data.Runs
+	models, rerun := s.summaries()
+	total := len(runs.Runs)
+	name, production := runs.Agent, term.CleanLine(runs.Production)
+	if name == "" {
+		name = "the agent"
+	}
+	lines := []string{"",
+		" " + c.p.Bold("Which model makes "+term.CleanLine(name)+"'s decisions?"),
+		"",
+	}
+	again := production + " again"
+	nameW := term.Width(again)
+	for _, m := range models {
+		nameW = max(nameW, term.Width(term.CleanLine(m.Arm.Label)))
+	}
+	nameW = min(nameW, 30)
+	barW := max(10, min(40, c.w-nameW-34))
+	lines = append(lines, " "+c.p.Muted("   "+term.PadEnd("", nameW)+"  "+term.PadStart("COST", 5)+"   RUNS DONE THE SAME WAY AS "+strings.ToUpper(production)))
+	row := func(mark, label, cost string, m report.RunSummary, quiet bool) string {
+		return " " + mark + label + "  " + term.PadStart(cost, 5) + "   " + sameBar(c, m.On(), total, barW, quiet) + " " + count(c, m.On(), total)
+	}
+	for i, m := range models {
+		mark, label := "   ", term.PadEnd(c.cut(m.Arm.Label, nameW), nameW)
+		if i == s.Model {
+			mark, label = c.p.Bold(c.g(" › ", " > ")), c.p.Bold(label)
+		}
+		lines = append(lines, row(mark, label, costChange(m.CostChange), m, false))
+	}
+	if rerun != nil {
+		// The same model run a second time: what "no change" scores.
+		lines = append(lines, row("   ", c.p.Muted(term.PadEnd(c.cut(again, nameW), nameW)), "", *rerun, true))
+	}
+
+	chosen := models[min(s.Model, len(models)-1)]
+	label := term.CleanLine(chosen.Arm.Label)
+	lines = append(lines, "", "", " "+c.p.Bold(label+", by what "+production+" did"), "")
+	actW := 8
+	for _, a := range chosen.ByAction {
+		actW = max(actW, term.Width(term.CleanLine(a.Action)))
+	}
+	actW = min(max(actW, len("every turn")), 26)
+	stepW := max(10, min(30, c.w-actW-44))
+	noise := map[string]report.ActionCount{}
+	if rerun != nil {
+		for _, a := range rerun.ByAction {
+			noise[a.Action] = a
 		}
 	}
-	return b.String()
+	head := "   " + term.PadEnd(strings.ToUpper(production)+" DID", actW+2+0)
+	if term.Width(head) > actW+5 {
+		head = "   " + term.PadEnd("RECORDED", actW+2)
+	}
+	lines = append(lines, " "+c.p.Muted(head+term.PadEnd(strings.ToUpper(label)+" DID THE SAME", stepW+12)+"  "+strings.ToUpper(again)))
+	line := func(action string, same, of int, againSame, againOf int, hasAgain bool) string {
+		out := "   " + term.PadEnd(c.cut(action, actW), actW) + "  " + sameBar(c, same, of, stepW, false) + " " + term.PadEnd(count(c, same, of), 11)
+		if hasAgain {
+			out += "  " + c.p.Muted(fmt.Sprintf("%d of %d", againSame, againOf))
+		}
+		return out
+	}
+	same, of := turnsSame(chosen)
+	if rerun != nil {
+		againSame, againOf := turnsSame(*rerun)
+		lines = append(lines, " "+line("every turn", same, of, againSame, againOf, true))
+	} else {
+		lines = append(lines, " "+line("every turn", same, of, 0, 0, false))
+	}
+	for _, a := range chosen.ByAction {
+		n, has := noise[a.Action]
+		lines = append(lines, " "+line(a.Action, a.Of-a.Off, a.Of, n.Of-n.Off, n.Of, has))
+	}
+	return lines
 }
 
 func costChange(change *float64) string {
@@ -200,161 +228,22 @@ func costChange(change *float64) string {
 	return percent(change)
 }
 
-// agentLines is the first screen: one row per model, then where the chosen
-// model decides differently, by turn and by recorded decision.
-func agentLines(s State, c ctx) []string {
-	runs := s.Data.Runs
-	models, rerun := s.summaries()
-	total := len(runs.Runs)
-	name := runs.Agent
-	if name == "" {
-		name = "the agent"
-	}
-	lines := []string{"",
-		" " + c.p.Bold("Which model makes "+term.CleanLine(name)+"'s decisions?"),
-		" " + c.p.Muted(fmt.Sprintf("%d runs on %s, each turn replayed from the recorded history.", total, term.CleanLine(runs.Production))),
-		"",
-	}
-	nameW := 8
-	for _, m := range models {
-		nameW = max(nameW, term.Width(term.CleanLine(m.Arm.Label)))
-	}
-	nameW = min(nameW, 28)
-	barW := max(12, min(60, c.w-nameW-28))
-	var tick *int
-	if rerun != nil {
-		on := rerun.On()
-		tick = &on
-	}
-	lines = append(lines, " "+c.p.Muted("   "+term.PadEnd("", nameW)+"  "+term.PadStart("COST/RUN", 9)+"  "+term.PadStart("SAME", 5)))
-	for i, m := range models {
-		mark := "   "
-		label := term.PadEnd(c.cut(m.Arm.Label, nameW), nameW)
-		if i == s.Model {
-			mark = c.p.Bold(c.g(" › ", " > "))
-			label = c.p.Bold(label)
-		}
-		lines = append(lines, " "+mark+label+"  "+term.PadStart(costChange(m.CostChange), 9)+"  "+
-			c.p.Bold(term.PadStart(fmt.Sprint(m.On()), 5))+"  "+runBar(c, m.Spread, total, barW, tick))
-	}
-	chars, mark := barChars(c)
-	legend := c.p.Muted(chars[0]) + c.p.Muted(" same  ") +
-		c.p.Hue(beyondHue, chars[1]) + c.p.Muted(" 1 turn off  ") +
-		c.p.Hue(beyondHue, chars[2]) + c.p.Muted(" 2  ") + c.p.Hue(beyondHue, chars[3]) + c.p.Muted(" 3+")
-	lines = append(lines, "", "    "+legend)
-	if rerun != nil {
-		again := fmt.Sprintf(" %s rerun: %d", term.CleanLine(runs.Production), rerun.On())
-		if rerun.CostUSD != nil {
-			again += c.g(" · ", " | ") + core.FormatUSD(*rerun.CostUSD) + " a run"
-		}
-		legend += "    " + c.p.Bold(mark) + c.p.Muted(again)
-	}
-	lines[len(lines)-1] = "    " + legend
-
-	chosen := models[min(s.Model, len(models)-1)]
-	lines = append(lines, "", " "+c.p.Bold("Where "+term.CleanLine(chosen.Arm.Label)+" decides differently"), "")
-	left := turnTable(c, chosen)
-	leftW := 0
-	for _, l := range left {
-		leftW = max(leftW, term.Width(l))
-	}
-	// Side by side when there is room for a bar worth reading.
-	beside := c.w-leftW-8 >= 52
-	room := c.w - 4
-	if beside {
-		room = c.w - leftW - 8
-	}
-	right := actionBars(c, chosen, rerun, room)
-	if beside {
-		for i := 0; i < max(len(left), len(right)); i++ {
-			l, r := "", ""
-			if i < len(left) {
-				l = left[i]
-			}
-			if i < len(right) {
-				r = right[i]
-			}
-			lines = append(lines, " "+term.PadEnd(l, leftW)+"      "+r)
-		}
-		return lines
-	}
-	for _, l := range left {
-		lines = append(lines, " "+l)
-	}
-	lines = append(lines, "")
-	for _, r := range right {
-		lines = append(lines, " "+r)
-	}
-	return lines
-}
-
-// turnTable is the runs at each level after each turn.
-func turnTable(c ctx, m report.RunSummary) []string {
-	labels := []string{"same", "1 turn off", "2", "3+"}
-	head := "   " + term.PadEnd("AFTER TURN", 12)
-	for turn := range m.AfterTurn {
-		head += term.PadStart(fmt.Sprint(turn+1), 5)
-	}
-	lines := []string{c.p.Muted(head)}
-	for level, label := range labels {
-		row := "   " + term.PadEnd(label, 12)
-		for _, counts := range m.AfterTurn {
-			cell := ""
-			if counts[level] > 0 {
-				cell = fmt.Sprint(counts[level])
-			}
-			cell = term.PadStart(cell, 5)
-			if level > 0 {
-				cell = c.p.Hue(beyondHue, cell)
-			}
-			row += cell
-		}
-		lines = append(lines, row)
-	}
-	return lines
-}
-
-// actionBars is the turns the model decided differently at, by what the
-// recording did there.
-func actionBars(c ctx, m report.RunSummary, rerun *report.RunSummary, room int) []string {
-	nameW := 8
-	for _, a := range m.ByAction {
-		nameW = max(nameW, term.Width(term.CleanLine(a.Action)))
-	}
-	nameW = min(nameW, 24)
-	noise := map[string]float64{}
-	if rerun != nil {
-		for _, a := range rerun.ByAction {
-			if a.Of > 0 {
-				noise[a.Action] = float64(a.Off) / float64(a.Of)
-			}
-		}
-	}
-	barW := max(8, min(24, room-nameW-18))
-	lines := []string{c.p.Muted("   RECORDED ACTION")}
-	for _, a := range m.ByAction {
-		share, has := noise[a.Action]
-		lines = append(lines, "   "+term.PadEnd(c.cut(a.Action, nameW), nameW)+"  "+shareBar(c, a.Off, a.Of, barW, share, has)+"  "+
-			c.p.Bold(term.PadStart(fmt.Sprint(a.Off), 3))+c.p.Muted(fmt.Sprintf(" of %d", a.Of)))
-	}
-	return lines
-}
-
-// runLines is one run: the recorded turns down the left, the chosen model's
-// action beside each, set one step further right for every turn where it
-// decided differently.
+// runLines is one run: what the recording did at each turn on the left, and
+// what the chosen model did at that same turn on the right.
 func runLines(s State, c ctx) []string {
 	runs := s.Data.Runs
 	run := runs.Runs[min(s.Run, len(runs.Runs)-1)]
 	m := s.chosen()
 	levels := report.RunLevels(run, m.Arm.ID, s.CountText)
-	differ := s.differing(run)
-	verdict := "same on every turn"
-	if differ > 0 {
-		verdict = fmt.Sprintf("%d of %d turns off", differ, len(run.Turns))
+	same := 0
+	for _, l := range levels {
+		if l.Off != nil && !*l.Off {
+			same++
+		}
 	}
 	lines := []string{"",
-		" " + c.p.Bold(term.CleanLine(m.Arm.Label)) + c.p.Muted(fmt.Sprintf(" on run %d of %d", s.Run+1, len(runs.Runs))+c.g(" · ", " | ")+term.CleanLine(run.ID)+c.g(" · ", " | ")) + verdict,
+		" " + c.p.Bold(term.CleanLine(m.Arm.Label)) + c.p.Muted(fmt.Sprintf(" on run %d of %d", s.Run+1, len(runs.Runs))+c.g(" · ", " | ")+term.CleanLine(run.ID)+c.g(" · ", " | ")) +
+			fmt.Sprintf("%d of %d turns the same", same, len(run.Turns)),
 		"",
 	}
 	for _, l := range term.Wrap(term.CleanLine(run.Text), min(c.w-2, 88)) {
@@ -362,10 +251,10 @@ func runLines(s State, c ctx) []string {
 	}
 	lines = append(lines, "")
 	turnW := 6
-	leftW := max(24, (c.w-turnW-4)*45/100)
+	leftW := max(24, (c.w-turnW-4)/2)
 	rightW := max(20, c.w-turnW-leftW-4)
 	lines = append(lines,
-		" "+c.p.Muted(term.PadEnd("TURN", turnW)+term.PadEnd(c.cut(runs.Production+" (recorded)", leftW-2), leftW)+c.cut(m.Arm.Label, rightW)),
+		" "+c.p.Muted(term.PadEnd("TURN", turnW)+term.PadEnd(c.cut(runs.Production, leftW-2), leftW)+c.cut(m.Arm.Label, rightW)),
 		" "+c.p.Line(strings.Repeat(c.g("─", "-"), max(1, c.w-3))))
 	two := func(tool, rest string, width int) string {
 		tool = term.CleanLine(tool)
@@ -382,26 +271,23 @@ func runLines(s State, c ctx) []string {
 		}
 		reply := turn.Arms[m.Arm.ID]
 		level := levels[i]
-		indent := strings.Repeat("   ", min(level.Level, 6))
-		room := max(12, rightW-term.Width(indent)-2)
+		room := max(12, rightW-4)
 		switch {
 		case level.Off == nil:
-			right = append(right, indent+c.p.Muted(term.CleanLine(reply.Note)))
+			right = append(right, c.p.Muted(term.CleanLine(reply.Note)))
 		case !*level.Off && reply.Kind == report.RunText:
-			right = append(right, indent+c.p.Muted("~ reworded answer, not counted"))
+			right = append(right, c.p.Hue(sameHue, "=")+c.p.Muted(" answered, in other words"))
 		case !*level.Off:
-			right = append(right, indent+c.p.Muted("= "+term.CleanLine(reply.Note)))
+			right = append(right, c.p.Hue(sameHue, "= the same"))
 		default:
-			// The step to the right: this turn left the recorded path.
-			step := strings.Repeat("   ", level.Level-1) + c.p.Hue(beyondHue, c.g("╰─ ", "\\_ "))
+			mark := c.p.Bold(c.g("≠ ", "! "))
 			for k, line := range report.ActLines(*reply.Act) {
-				lead := indent
+				lead := "  "
 				if k == 0 {
-					lead = step
+					lead = mark
 				}
 				right = append(right, lead+two(line[0], line[1], room))
 			}
-			right = append(right, indent+c.p.Hue(beyondHue, c.cut(reply.Note, room)))
 		}
 		for k := 0; k < max(len(left), len(right)); k++ {
 			l, r, n := "", "", ""

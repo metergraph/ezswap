@@ -1,0 +1,390 @@
+package cli
+
+// rerun runs the developer's own agent again, once per model, through the
+// recorder, and lines the passes up task by task. A step replay asks a model
+// about recorded turns one at a time; a rerun lets each model take its own
+// path, so it can say how many turns a task took, what it cost and whether
+// it ended in the same place.
+//
+// The agent's tools run for real on every pass. ezswap only swaps the model
+// name in each request and keeps a copy.
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/metergraph/ezswap/internal/adapters"
+	"github.com/metergraph/ezswap/internal/pricing"
+	"github.com/metergraph/ezswap/internal/record"
+	"github.com/metergraph/ezswap/internal/report"
+	"github.com/metergraph/ezswap/internal/report/page"
+	"github.com/metergraph/ezswap/internal/rerunview"
+	"github.com/metergraph/ezswap/internal/types"
+)
+
+var slugPattern = regexp.MustCompile(`[^a-z0-9.]+`)
+
+func slug(text string) string {
+	return strings.Trim(slugPattern.ReplaceAllString(strings.ToLower(text), "-"), "-")
+}
+
+// rerunPass is one run of the command through the recorder.
+type rerunPass struct {
+	arm report.TrajArm
+	// The model every call is sent to, or "" for the app's own.
+	model string
+	dir   string
+}
+
+func (s *session) rerun(command []string) (outcome, error) {
+	if _, _, err := s.applyConfig("rerun"); err != nil {
+		return outcome{}, err
+	}
+	if text, given := s.v.str("command"); len(command) == 0 && given && strings.TrimSpace(text) != "" {
+		// A command from the settings file, or typed into the guided
+		// workflow, is one line: the shell splits it.
+		command = []string{"sh", "-c", text}
+	}
+	if len(command) == 0 {
+		return outcome{}, usagef("rerun needs the command that runs your agent, after --. For example: ezswap rerun --models openai/gpt-5-mini -- python agent.py")
+	}
+	modelText, _ := s.v.str("models")
+	models := commaList([]string{modelText})
+	if len(models) == 0 {
+		return outcome{}, usagef("rerun needs --models: the models to run the agent on.")
+	}
+	upstream, given := s.v.str("upstream")
+	if !given {
+		upstream = defaultUpstream
+	}
+	portText, portGiven := s.v.str("port")
+	port, err := intOption(portText, portGiven, "port", 0, 65535, defaultRecordPort)
+	if err != nil {
+		return outcome{}, err
+	}
+	out, given := s.v.str("out")
+	if !given {
+		out = "ezswap-out"
+	}
+	if out, err = filepath.Abs(out); err != nil {
+		return outcome{}, err
+	}
+	if err := record.Validate(record.Options{Upstream: upstream, Port: port}); err != nil {
+		return outcome{}, &cliError{ExitError, "rerun_failed", sentence(err.Error())}
+	}
+	baseline, named := s.v.str("baseline")
+	if !named {
+		baseline = filepath.Join(out, "traces.jsonl")
+	}
+	root := filepath.Join(out, "rerun")
+	var passes []rerunPass
+	haveBaseline := false
+	if info, err := os.Stat(baseline); err == nil && info.Size() > 0 {
+		haveBaseline = true
+	} else if named {
+		return outcome{}, usagef("Could not read " + s.shownPath(baseline) + ".")
+	}
+	if !haveBaseline {
+		// Nothing recorded yet: the first pass is the recording.
+		passes = append(passes, rerunPass{arm: report.TrajArm{ID: "recorded", Label: "recorded"}, dir: filepath.Join(root, "recorded")})
+	}
+	if !s.v.bool("no-noise-floor") {
+		passes = append(passes, rerunPass{arm: report.TrajArm{ID: "again", Label: "again", Again: true}, dir: filepath.Join(root, "again")})
+	}
+	for i, model := range models {
+		short := model[strings.LastIndex(model, "/")+1:]
+		passes = append(passes, rerunPass{
+			arm:   report.TrajArm{ID: fmt.Sprintf("t%d", i+1), Label: short, Model: model},
+			model: model, dir: filepath.Join(root, slug(model)),
+		})
+	}
+
+	shownCommand := strings.Join(command, " ")
+	if len(command) == 3 && command[0] == "sh" && command[1] == "-c" {
+		shownCommand = command[2]
+	}
+	s.say(fmt.Sprintf("Run the agent %s, through the recorder:", plural(len(passes), "more time")))
+	for _, p := range passes {
+		name := p.model
+		if name == "" {
+			name = "its own model"
+		}
+		s.say("  " + name)
+	}
+	s.say("")
+	s.say("  " + shownCommand)
+	s.say("")
+	s.say("Each pass spends what your agent spends, and its tools run for real.")
+	if !s.v.bool("yes") {
+		if !s.io.StdinTTY {
+			return outcome{}, &cliError{ExitRefused, "confirmation_required", "Refusing to run the agent without a confirmation. Pass --yes to run without a terminal."}
+		}
+		yes, err := s.ask("Run it? [y/N] ")
+		if err != nil {
+			return outcome{}, err
+		}
+		if !yes {
+			return outcome{}, &cliError{ExitRefused, "not_confirmed", "Nothing was run."}
+		}
+	}
+
+	ctx := s.io.Signal
+	if ctx == nil {
+		var stop context.CancelFunc
+		ctx, stop = signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+	}
+	for _, p := range passes {
+		if err := s.rerunPassOnce(ctx, p, command, upstream, port); err != nil {
+			return outcome{}, err
+		}
+	}
+
+	prices, _ := pricing.LoadPricing(pricing.LoadPricingOptions{Now: s.io.Now})
+	price := func(model string, usage *types.Usage) *float64 {
+		if prices == nil || usage == nil || usage.InputTokens == nil || usage.OutputTokens == nil {
+			return nil
+		}
+		return prices.Price(types.PriceQuery{Model: model, InputTokens: *usage.InputTokens, OutputTokens: *usage.OutputTokens, CachedInputTokens: usage.CachedInputTokens})
+	}
+	read := func(file string) ([]types.CapturedCall, error) {
+		calls, err := adapters.ReadTraces(file, adapters.ReadTracesOptions{})
+		if err != nil {
+			return nil, &cliError{ExitError, "rerun_failed", "Could not read " + s.shownPath(file) + ": " + sentence(err.Error())}
+		}
+		return calls, nil
+	}
+	var all []report.ArmCalls
+	if haveBaseline {
+		calls, err := read(baseline)
+		if err != nil {
+			return outcome{}, err
+		}
+		all = append(all, report.ArmCalls{Arm: report.TrajArm{ID: "recorded", Label: "recorded"}, Calls: calls})
+	}
+	for _, p := range passes {
+		calls, err := read(filepath.Join(p.dir, "traces.jsonl"))
+		if err != nil {
+			return outcome{}, err
+		}
+		all = append(all, report.ArmCalls{Arm: p.arm, Calls: calls})
+	}
+	// The recording names its model in its calls; so does the pass on it.
+	for i := range all {
+		if all[i].Arm.Model == "" {
+			for _, call := range all[i].Calls {
+				if call.Model != nil {
+					all[i].Arm.Model = *call.Model
+					break
+				}
+			}
+			short := all[i].Arm.Model[strings.LastIndex(all[i].Arm.Model, "/")+1:]
+			if all[i].Arm.Again {
+				all[i].Arm.Label = short + " again"
+			} else if short != "" {
+				all[i].Arm.Label = short
+			}
+		}
+	}
+	t := report.BuildTrajectories(all, commaList(s.v.list("effects")), price)
+	now := time.Now
+	if s.io.Now != nil {
+		now = s.io.Now
+	}
+	t.CreatedAt, t.Tool = now().UTC().Format(time.RFC3339), "ezswap "+Version
+	data, err := json.MarshalIndent(t, "", " ")
+	if err != nil {
+		return outcome{}, err
+	}
+	runPath := filepath.Join(out, "rerun.json")
+	if err := os.WriteFile(runPath, append(data, '\n'), 0o600); err != nil {
+		return outcome{}, &cliError{ExitError, "rerun_failed", "Could not write " + s.shownPath(runPath) + "."}
+	}
+	htmlPath := filepath.Join(out, "rerun.html")
+	if html, err := page.RerunPage(t); err == nil {
+		if os.WriteFile(htmlPath, html, 0o600) != nil {
+			htmlPath = ""
+		}
+	} else {
+		htmlPath = ""
+	}
+	s.say("")
+	s.say(explainRerun(t, s.display().ascii))
+	s.say("")
+	s.say("Wrote " + s.shownPath(runPath))
+	if htmlPath != "" {
+		s.say("Wrote " + s.shownPath(htmlPath) + ". Open it in a browser. " + page.Warning)
+	}
+	if code, err := s.exploreRerun(t, htmlPath); err != nil || code != ExitOK {
+		return outcome{code, object{{"command", "rerun"}, {"file", runPath}}}, err
+	}
+	return outcome{ExitOK, object{{"command", "rerun"}, {"file", runPath}}}, nil
+}
+
+// exploreRerun opens the interactive view of a rerun on a terminal.
+func (s *session) exploreRerun(t *report.Trajectories, htmlPath string) (int, error) {
+	if s.asJSON || !s.interactive() {
+		return ExitOK, nil
+	}
+	d := s.display()
+	columns, rows := s.io.Columns, s.io.Rows
+	if columns <= 0 {
+		columns = 100
+	}
+	if rows <= 0 {
+		rows = 30
+	}
+	_, err := rerunview.Run(context.Background(), &rerunview.Data{Rerun: t, HTMLPath: htmlPath, ASCII: d.ascii, Step: s.step}, rerunview.RunOptions{
+		Input: s.io.Stdin, Output: s.io.Stdout, Env: s.environ(), Profile: d.profile,
+		Columns: columns, Rows: rows, Signals: true,
+	})
+	return ExitOK, err
+}
+
+// rerunPassOnce starts the recorder, runs the command once and stops it.
+func (s *session) rerunPassOnce(ctx context.Context, p rerunPass, command []string, upstream string, port int) error {
+	name := p.model
+	if name == "" {
+		name = "the agent's own model"
+	}
+	if err := os.MkdirAll(p.dir, 0o700); err != nil {
+		return &cliError{ExitError, "rerun_failed", "Could not create " + s.shownPath(p.dir) + "."}
+	}
+	// Each pass starts from an empty file: an earlier rerun's calls are not
+	// this one's.
+	_ = os.Remove(filepath.Join(p.dir, "traces.jsonl"))
+	live, stop := context.WithCancel(ctx)
+	defer stop()
+	ready := make(chan string, 1)
+	calls := 0
+	done := make(chan error, 1)
+	go func() {
+		_, err := record.Run(live, record.Options{
+			Upstream: upstream, Port: port, OutDir: p.dir, Model: p.model,
+			Ready:  func(address string) { ready <- address },
+			Events: func(e record.Event) { calls++ },
+		})
+		done <- err
+	}()
+	var address string
+	select {
+	case address = <-ready:
+	case err := <-done:
+		if err == nil {
+			err = context.Canceled
+		}
+		return &cliError{ExitError, "rerun_failed", "The recorder did not start: " + sentence(err.Error())}
+	}
+	started := time.Now()
+	cmd := exec.CommandContext(live, command[0], command[1:]...)
+	cmd.Dir = s.io.Cwd
+	cmd.Env = append(os.Environ(), "EZSWAP_MODEL="+p.model, "EZSWAP_BASE_URL=http://"+address+"/v1")
+	var output bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &output, &output
+	runErr := cmd.Run()
+	stop()
+	<-done
+	if runErr != nil {
+		tail := strings.Split(strings.TrimSpace(output.String()), "\n")
+		if len(tail) > 6 {
+			tail = tail[len(tail)-6:]
+		}
+		return &cliError{ExitError, "rerun_failed", "The agent's command failed on " + name + ": " + sentence(runErr.Error()) + "\n" + strings.Join(tail, "\n")}
+	}
+	s.say(fmt.Sprintf("  %-34s %s in %s", name, plural(calls, "call"), time.Since(started).Round(time.Second)))
+	return nil
+}
+
+// explainRerun is the rerun as a table: one row per pass.
+func explainRerun(t *report.Trajectories, ascii bool) string {
+	tasks := len(t.Tasks)
+	rows := [][]string{{"", "SAME END STATE", "TURNS", "TOKENS", "COST", "TIME"}}
+	for _, s := range t.Summary {
+		same := fmt.Sprintf("%d of %d", s.Same, tasks)
+		if s.Arm.Baseline {
+			same = ""
+		}
+		cost := ""
+		if s.CostUSD != nil {
+			cost = usd(*s.CostUSD)
+		}
+		name := s.Arm.Label
+		if s.Arm.Baseline {
+			name += " (recorded)"
+		}
+		rows = append(rows, []string{name, same, fmt.Sprintf("%.1f", s.Turns), fmt.Sprintf("%.0f", s.Tokens), cost, fmt.Sprintf("%.1fs", s.LatencyMs/1000)})
+	}
+	widths := make([]int, len(rows[0]))
+	for _, row := range rows {
+		for i, cell := range row {
+			widths[i] = max(widths[i], len([]rune(cell)))
+		}
+	}
+	var lines []string
+	head := "A task ends in the same state when the same tool calls were made."
+	if len(t.EffectTools) > 0 {
+		head = "A task ends in the same state when the same calls were made to: " + strings.Join(t.EffectTools, ", ") + "."
+	}
+	lines = append(lines, fmt.Sprintf("%s, per task. %s", plural(tasks, "task"), head), "")
+	for _, row := range rows {
+		line := fmt.Sprintf("%-*s", widths[0], row[0])
+		for i := 1; i < len(row); i++ {
+			line += "  " + fmt.Sprintf("%*s", widths[i], row[i])
+		}
+		lines = append(lines, strings.TrimRight(line, " "))
+	}
+	_ = ascii
+	return strings.Join(lines, "\n")
+}
+
+// readRerunFile reads a rerun file, or returns nil when the file is not one.
+func readRerunFile(path string) *report.Trajectories {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var t report.Trajectories
+	if json.Unmarshal(data, &t) != nil || t.Schema != report.TrajectorySchema {
+		return nil
+	}
+	return &t
+}
+
+// reportRerun prints a rerun again, with --html writes its page, and on a
+// terminal opens the view.
+func (s *session) reportRerun(t *report.Trajectories, file string) (outcome, error) {
+	htmlPath := ""
+	if !s.interactive() || s.asJSON {
+		s.say(explainRerun(t, s.display().ascii))
+	}
+	// The page the rerun wrote beside its file, when it is still there.
+	if beside := filepath.Join(filepath.Dir(file), "rerun.html"); exists(beside) {
+		htmlPath = beside
+	}
+	if path, given := s.v.str("html"); given {
+		htmlPath = path
+		html, err := page.RerunPage(t)
+		if err != nil {
+			return outcome{}, err
+		}
+		if err := os.WriteFile(path, html, 0o600); err != nil {
+			return outcome{}, &cliError{ExitError, "report_failed", "Could not write " + s.shownPath(path) + "."}
+		}
+		s.say("")
+		s.say("Wrote " + s.shownPath(path) + ". Open it in a browser. " + page.Warning)
+	}
+	if code, err := s.exploreRerun(t, htmlPath); err != nil || code != ExitOK {
+		return outcome{code, object{{"command", "report"}, {"file", file}}}, err
+	}
+	return outcome{ExitOK, object{{"command", "report"}, {"file", file}}}, nil
+}

@@ -185,6 +185,12 @@ func RunPage(m *report.Model) ([]byte, error) {
 }
 
 func assemble(title string, data any) ([]byte, error) {
+	return assembleWith(title, data, runsCSS, runsScript)
+}
+
+// assembleWith is the page with one more stylesheet and script before the
+// page's own.
+func assembleWith(title string, data any, extraCSS, extraScript string) ([]byte, error) {
 	payload, err := json.Marshal(data)
 	if err != nil {
 		return nil, fmt.Errorf("page: %w", err)
@@ -198,11 +204,11 @@ func assemble(title string, data any) ([]byte, error) {
 	// connections are refused.
 	b.WriteString("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:\">\n")
 	b.WriteString("<meta name=\"generator\" content=\"ezswap\">\n")
-	b.WriteString("<title>" + html.EscapeString(title) + "</title>\n<style>\n" + css + runsCSS + "</style>\n</head>\n<body>\n")
+	b.WriteString("<title>" + html.EscapeString(title) + "</title>\n<style>\n" + css + extraCSS + "</style>\n</head>\n<body>\n")
 	b.WriteString("<main id=\"app\"><noscript>This report needs JavaScript to draw. Its data is in the page source.</noscript></main>\n")
 	b.WriteString("<script type=\"application/json\" id=\"replay-data\">")
 	b.Write(payload)
-	b.WriteString("</script>\n<script>\n" + strings.TrimSpace(runsScript) + "\n" + strings.TrimSpace(script) + "\n</script>\n</body>\n</html>\n")
+	b.WriteString("</script>\n<script>\n" + strings.TrimSpace(extraScript) + "\n" + strings.TrimSpace(script) + "\n</script>\n</body>\n</html>\n")
 	return b.Bytes(), nil
 }
 
@@ -240,4 +246,22 @@ func settings(t types.Treatment) string {
 		parts = append(parts, fmt.Sprintf("temperature %g", *v))
 	}
 	return strings.Join(parts, ", ")
+}
+
+//go:embed rerun.css
+var rerunCSS string
+
+//go:embed rerun.js
+var rerunScript string
+
+// RerunPage is the page for a rerun: every model's own run of every task.
+func RerunPage(t *report.Trajectories) ([]byte, error) {
+	title := "ezswap rerun"
+	if t.Agent != "" {
+		title += ": " + t.Agent
+	}
+	return assembleWith(title, struct {
+		Kind string `json:"kind"`
+		*report.Trajectories
+	}{"rerun", t}, rerunCSS, rerunScript)
 }

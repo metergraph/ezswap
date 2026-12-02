@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/metergraph/ezswap/internal/adapters"
 	"github.com/metergraph/ezswap/internal/flow"
 	"github.com/metergraph/ezswap/internal/judge"
 	"github.com/metergraph/ezswap/internal/parts"
@@ -132,13 +133,19 @@ func (s *session) guided() (outcome, error) {
 	o := s.flowOptions()
 	traces := filepath.Join("ezswap-out", "traces.jsonl")
 	runFile := filepath.Join("ezswap-out", "run.json")
-	open := flow.Item{Title: "Open a map", Detail: "A run.json from an earlier map.", Prompt: "Run file:", Value: runFile}
+	open := flow.Item{Title: "Open a result", Detail: "A run.json or rerun.json made earlier.", Prompt: "Run file:", Value: runFile}
 	if !exists(filepath.Join(s.io.Cwd, runFile)) {
 		open.Value = ""
 	}
+	// The command a rerun runs, when the settings file names one.
+	peek := s.quiet(s.v.clone())
+	peek.io.Cwd = s.io.Cwd
+	_, _, _ = peek.applyConfig("rerun")
+	agentCommand, _ := peek.v.str("command")
 	start := flow.NewMenu("", "", nil, []flow.Item{
 		{Title: "Record", Detail: "Run your app through a local proxy that copies each model call."},
-		{Title: "Analyze", Detail: "Pick models for a trace file and see the price.", Prompt: "Trace file:", Value: traces},
+		{Title: "Rerun", Detail: "Run your agent again on other models and compare every task.", Prompt: "Command that runs your agent:", Value: agentCommand},
+		{Title: "Analyze", Detail: "Replay recorded calls on other models, without running your app.", Prompt: "Trace file:", Value: traces},
 		open,
 	})
 	if quit, err := s.askTelemetry(o); err != nil || quit {
@@ -148,7 +155,7 @@ func (s *session) guided() (outcome, error) {
 	if err != nil || chosen.Cancel {
 		return done, err
 	}
-	s.event.Start = []string{"record", "analyze", "open"}[min(chosen.Chosen, 2)]
+	s.event.Start = []string{"record", "rerun", "analyze", "open"}[min(chosen.Chosen, 3)]
 	file := ""
 	switch chosen.Chosen {
 	case 0:
@@ -157,13 +164,88 @@ func (s *session) guided() (outcome, error) {
 			return done, err
 		}
 		file = recorded
+		// What to do with the recording: run the agent again on other
+		// models, or replay the recorded calls without running anything.
+		next, err := flow.RunMenu(flow.NewMenu("", "", nil, []flow.Item{
+			{Title: "Rerun", Detail: "Run your agent again on other models and compare every task.", Prompt: "Command that runs your agent:", Value: agentCommand},
+			{Title: "Analyze", Detail: "Replay the recorded calls on other models, without running your app."},
+		}), o)
+		if err != nil || next.Cancel {
+			return done, err
+		}
+		if next.Chosen == 0 {
+			return s.guidedRerun(strings.TrimSpace(next.Value), o)
+		}
 	case 1:
+		return s.guidedRerun(strings.TrimSpace(chosen.Value), o)
+	case 2:
 		file = strings.TrimSpace(chosen.Value)
 	default:
 		s.step = stepMap
 		return s.guidedOpen(strings.TrimSpace(chosen.Value))
 	}
 	return s.guidedPlan(file, o)
+}
+
+// guidedRerun runs the agent's command again on other models. The settings
+// file's models and upstream are used when it names them; else the models
+// are the ones suggested for reducing cost, and the upstream is asked for.
+func (s *session) guidedRerun(command string, o flow.Options) (outcome, error) {
+	done := outcome{ExitOK, object{{"command", "guided"}}}
+	if command == "" {
+		return outcome{}, usagef("Rerun needs the command that runs your agent.")
+	}
+	if _, _, err := s.applyConfig("rerun"); err != nil {
+		return outcome{}, err
+	}
+	s.v.strings["command"] = command
+	if _, given := s.v.str("upstream"); !given && s.recordedUpstream != "" {
+		// The provider just recorded from.
+		s.v.strings["upstream"] = s.recordedUpstream
+	}
+	if _, given := s.v.str("upstream"); !given {
+		menu, err := flow.RunMenu(flow.NewMenu("rerun", "Where does your agent send model calls?", nil, upstreams), o)
+		if err != nil || menu.Cancel {
+			return done, err
+		}
+		s.v.strings["upstream"] = strings.TrimSpace(menu.Value)
+	}
+	if models, _ := s.v.str("models"); strings.TrimSpace(models) == "" {
+		suggested := s.suggestedModels()
+		if len(suggested) == 0 {
+			return outcome{}, usagef("Name the models to rerun on: add models to ezswap.yaml, or use ezswap rerun --models LIST -- COMMAND.")
+		}
+		s.v.strings["models"] = strings.Join(suggested, ",")
+	}
+	s.step = "rerun"
+	return s.rerun(nil)
+}
+
+// suggestedModels is the cheaper models suggested for the model in the
+// recording, or nil when there is no recording to read one from.
+func (s *session) suggestedModels() []string {
+	out, given := s.v.str("out")
+	if !given {
+		out = "ezswap-out"
+	}
+	calls, err := adapters.ReadTraces(filepath.Join(s.io.Cwd, out, "traces.jsonl"), adapters.ReadTracesOptions{})
+	if err != nil {
+		return nil
+	}
+	prices, err := pricing.LoadPricing(pricing.LoadPricingOptions{Now: s.io.Now})
+	if err != nil {
+		return nil
+	}
+	var prepared []types.Case
+	for _, call := range calls {
+		prepared = append(prepared, types.Case{Model: call.Model, Provider: call.Provider})
+	}
+	for _, objective := range objectives(recommend.Bundled(), productionModel(prepared, prices), prices) {
+		if len(objective.Models) > 0 {
+			return objective.Models
+		}
+	}
+	return nil
 }
 
 // guidedRecord asks for the upstream and records, fresh, until the person
@@ -176,6 +258,7 @@ func (s *session) guidedRecord(o flow.Options) (string, error) {
 		return "", err
 	}
 	upstream := strings.TrimSpace(menu.Value)
+	s.recordedUpstream = upstream
 	s.v.strings["upstream"] = upstream
 	s.v.bools["fresh"] = true
 	s.step = stepRecord
@@ -202,6 +285,9 @@ func (s *session) guidedRecord(o flow.Options) (string, error) {
 // guidedOpen opens a finished run: the map explorer for a map, the run
 // explorer for a whole-file run.
 func (s *session) guidedOpen(path string) (outcome, error) {
+	if t := readRerunFile(path); t != nil {
+		return s.reportRerun(t, path)
+	}
 	r, err := readRunFile(path)
 	if err != nil {
 		return outcome{}, err

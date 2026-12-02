@@ -64,10 +64,7 @@ type RunSummary struct {
 	CostUSD *float64
 	// CostUSD against the rerun's, as a fraction: -0.95 is 95% less.
 	CostChange *float64
-	// After each turn, the runs at each level (capped at 3), by turn then
-	// level. A run counts at a turn only when it has that turn.
-	AfterTurn [][4]int
-	ByAction  []ActionCount
+	ByAction   []ActionCount
 }
 
 // On is the runs that made every decision the recording made.
@@ -93,10 +90,6 @@ func summarizeArm(r *AgentRuns, arm RunArm, countText bool) RunSummary {
 		cost, priced := 0.0, len(run.Turns) > 0
 		for i, turn := range run.Turns {
 			last = levels[i].Level
-			for len(out.AfterTurn) < turn.N {
-				out.AfterTurn = append(out.AfterTurn, [4]int{})
-			}
-			out.AfterTurn[turn.N-1][min(last, 3)]++
 			if reply := turn.Arms[arm.ID]; reply.CostUSD != nil {
 				cost += *reply.CostUSD
 			} else {

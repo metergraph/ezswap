@@ -8,8 +8,10 @@
 package record
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -61,6 +63,12 @@ type Options struct {
 	Ready func(addr string)
 	// Grace is how long a stop waits for calls in flight. Default 10s.
 	Grace time.Duration
+	// Model, when set, replaces the "model" of every model call's JSON
+	// request before it is forwarded, so the same app runs on another
+	// model with no change to its code. A request whose body is not a JSON
+	// object with a "model" (Gemini names the model in the path) goes
+	// upstream as it is.
+	Model string
 }
 
 // Event describes one finished model call.
@@ -187,6 +195,7 @@ func Run(ctx context.Context, o Options) (Summary, error) {
 		DisableCompression: true,
 	}
 	h := newHandler(upstream, port, transport, results)
+	h.model = strings.TrimSpace(o.Model)
 
 	// Every request context descends from base, so cancelling it cuts the
 	// upstream side of whatever is still open after the grace period.
@@ -236,6 +245,8 @@ type callKey struct{}
 // handler answers every request: refuse what is not local, forward the
 // rest, and capture the model calls.
 type handler struct {
+	// The model every model call is sent to, or "" to leave it alone.
+	model   string
 	port    int
 	proxy   *httputil.ReverseProxy
 	results chan<- result
@@ -335,6 +346,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.proxy.ServeHTTP(w, r)
 		return
 	}
+	if h.model != "" {
+		rewriteModel(r, h.model)
+	}
 	c := newCall(r, kind)
 	if c.requestCompressed {
 		// Not captured, so not buffered either.
@@ -346,6 +360,42 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer func() { h.results <- c.finish() }()
 	defer drainBody(r) // before finish, so the call holds the whole request
 	h.proxy.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callKey{}, c)))
+}
+
+// rewriteModel replaces the "model" of a JSON request body. It leaves the
+// request alone when the body is compressed, too large to hold, not a JSON
+// object, or has no "model".
+func rewriteModel(r *http.Request, model string) {
+	if r.Body == nil || r.Body == http.NoBody || !identity(r.Header.Get("Content-Encoding")) {
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxBody+1))
+	rest := r.Body
+	restore := func(data []byte) {
+		r.Body = struct {
+			io.Reader
+			io.Closer
+		}{io.MultiReader(bytes.NewReader(data), rest), rest}
+	}
+	if err != nil || len(body) > maxBody {
+		restore(body)
+		return
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(body, &fields) != nil || fields["model"] == nil {
+		restore(body)
+		return
+	}
+	name, _ := json.Marshal(model)
+	fields["model"] = name
+	rewritten, err := json.Marshal(fields)
+	if err != nil {
+		restore(body)
+		return
+	}
+	restore(rewritten)
+	r.ContentLength = int64(len(rewritten))
+	r.Header.Set("Content-Length", strconv.Itoa(len(rewritten)))
 }
 
 // maxDrain is the most drainBody reads.
