@@ -37,6 +37,7 @@ var options = map[string]optionKind{
 	"allow-unpriced":   boolOption,
 	"no-price-lookup":  boolOption,
 	"judge":            boolOption,
+	"judge-question":   stringOption,
 	"config":           stringOption,
 	"no-config":        boolOption,
 	"adapter":          stringOption,

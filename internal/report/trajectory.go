@@ -154,10 +154,31 @@ type Trajectories struct {
 	// The agent's name, when the calls carry one part name.
 	Agent string `json:"agent,omitempty"`
 	// The tools whose calls make up an end state. Empty: every tool.
-	EffectTools []string      `json:"effectTools"`
-	Arms        []TrajArm     `json:"arms"`
-	Tasks       []TrajTask    `json:"tasks"`
-	Summary     []TrajSummary `json:"summary"`
+	EffectTools []string `json:"effectTools"`
+	// The judge that compared the final answers, and what it was asked.
+	Judge   *AnswerJudge  `json:"judge,omitempty"`
+	Arms    []TrajArm     `json:"arms"`
+	Tasks   []TrajTask    `json:"tasks"`
+	Summary []TrajSummary `json:"summary"`
+}
+
+// AnswerJudge is the judge of a rerun's final answers.
+type AnswerJudge struct {
+	Model string `json:"model"`
+	// "strict", "outcome" or "custom", and the question in full.
+	Standard string  `json:"standard"`
+	Question string  `json:"question"`
+	CostUSD  float64 `json:"costUsd"`
+}
+
+// ForgetAnswers drops every verdict on a final answer, for a judge that
+// asks another question.
+func ForgetAnswers(t *Trajectories) {
+	for _, task := range t.Tasks {
+		for _, run := range task.Runs {
+			run.AnswerPDifferent = nil
+		}
+	}
 }
 
 // ArmCalls is the calls one pass recorded.

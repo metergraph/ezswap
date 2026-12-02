@@ -104,6 +104,20 @@ ezswap rerun --models openai/gpt-5.4-nano --judge -- python agent.py
 ezswap judge ezswap-out/rerun.json    # a rerun already made
 ```
 
+The question is a setting, `--judge-question` or `judge-question:` in
+`ezswap.yaml`:
+
+| Value | Two answers are the same when |
+|---|---|
+| `outcome` (the default for a rerun) | They report the same actions taken, decisions and findings. Offers of more help and suggested next steps do not count. |
+| `strict` (the default for `map`) | They give the same facts, commitments and next steps. |
+| a sentence of your own | The judge decides by that sentence, such as `Both replies quote the same refund amount.` |
+
+An agent's last message closes with offers and suggestions that vary from
+run to run of one model, which is why a rerun asks about the outcome. The
+rerun file records the question, and the page and the terminal view show
+it. Asking another question drops the old verdicts and judges again.
+
 It needs `AI_GATEWAY_API_KEY`, as `map --judge` does, and sends the task's
 first message and both answers to the AI Gateway. Answers already judged
 are not asked about again.
@@ -135,8 +149,8 @@ page.
 ## The settings file and the guided workflow
 
 `rerun` reads `ezswap.yaml` for `models`, `effects`, `upstream`, `port`,
-`out`, `baseline`, `no-noise-floor`, `judge` and `command`, the line that
-runs your agent:
+`out`, `baseline`, `no-noise-floor`, `judge`, `judge-question` and
+`command`, the line that runs your agent:
 
 ```yaml
 models: [anthropic/claude-haiku-5.5, openai/gpt-5.4-nano]

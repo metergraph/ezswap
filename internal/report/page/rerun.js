@@ -190,7 +190,7 @@ function ezswapRerun(app, D) {
       ends.appendChild(judged && !s.arm.baseline && s.judged ? share(s.answersSame, s.judged, quiet) : el("div"));
     });
     endNote.textContent = judged
-      ? "A judge model read each final answer beside the recording's and said whether they tell the customer the same thing. Wording and length do not count. Read each model against the second run of the recorded model, whose answers differ too."
+      ? "A judge model read each final answer beside the recording's. It was asked: " + (D.judge && D.judge.question ? D.judge.question : "do they say the same thing?") + " Read each model against the second run of the recorded model, whose answers differ too."
       : "The final answers were not compared. To compare them: ezswap judge rerun.json";
   }
 

@@ -16,6 +16,7 @@ import (
 	"github.com/metergraph/ezswap/internal/judge"
 	"github.com/metergraph/ezswap/internal/report"
 	"github.com/metergraph/ezswap/internal/report/page"
+	"github.com/metergraph/ezswap/internal/report/term"
 	"github.com/metergraph/ezswap/internal/run"
 	"github.com/metergraph/ezswap/internal/types"
 )
@@ -134,6 +135,12 @@ func (s *session) judgeKey(command string) (string, error) {
 // drops out of the part.
 func (s *session) judgeRun(ctx context.Context, r *types.RunFile, key string) (judged, error) {
 	model := judge.DefaultModel
+	text, _ := s.v.str("judge-question")
+	standard := judge.StandardFor(text, judge.Strict)
+	if r.Judge != nil && r.Judge.Question != standard.Question {
+		// Verdicts on another question are not this one's.
+		r.Judge = nil
+	}
 	pending, err := pendingPairs(r, model)
 	if err != nil {
 		return judged{}, err
@@ -143,12 +150,13 @@ func (s *session) judgeRun(ctx context.Context, r *types.RunFile, key string) (j
 		return result, nil
 	}
 	s.say(fmt.Sprintf("Judging %s of free-text replies with %s, each in both orders.", plural(len(pending), "pair"), model))
+	s.say("The question: " + term.CleanLine(standard.Question))
 	s.say(judgeNote)
 	pairs := make([]judge.Pair, len(pending))
 	for i, p := range pending {
 		pairs[i] = p.pair
 	}
-	options := judge.Options{BaseURL: s.io.JudgeURL, Model: model, APIKey: key}
+	options := judge.Options{BaseURL: s.io.JudgeURL, Model: model, APIKey: key, Standard: standard}
 	showProgress := s.io.StderrTTY && !s.asJSON
 	if showProgress {
 		options.OnProgress = func(done, total int) {
@@ -160,7 +168,7 @@ func (s *session) judgeRun(ctx context.Context, r *types.RunFile, key string) (j
 		io.WriteString(s.io.Stderr, "\n")
 	}
 	if r.Judge == nil || r.Judge.Model != model {
-		r.Judge = &types.JudgeRecord{Model: model, Question: judge.Question, Judgements: []types.Judgement{}}
+		r.Judge = &types.JudgeRecord{Model: model, Question: standard.Question, Judgements: []types.Judgement{}}
 	}
 	for i, v := range verdicts {
 		if v.Err != nil {
@@ -277,20 +285,28 @@ func rewriteRun(path string, r *types.RunFile) error {
 // judgeRerun asks the judge whether each pass's final answer to a task says
 // the same as the recording's, and stores the verdicts in the rerun.
 func (s *session) judgeRerun(ctx context.Context, t *report.Trajectories, key string) judged {
+	model := judge.DefaultModel
+	text, _ := s.v.str("judge-question")
+	standard := judge.StandardFor(text, judge.Outcome)
+	if t.Judge == nil || t.Judge.Question != standard.Question || t.Judge.Model != model {
+		// Verdicts on another question are not this one's.
+		report.ForgetAnswers(t)
+		t.Judge = &report.AnswerJudge{Model: model, Standard: standard.Name, Question: standard.Question}
+	}
 	pending := report.AnswerPairs(t)
 	result := judged{pairs: len(pending)}
 	if len(pending) == 0 {
 		report.Derive(t)
 		return result
 	}
-	model := judge.DefaultModel
 	s.say(fmt.Sprintf("Judging %s of final answers with %s, each in both orders.", plural(len(pending), "pair"), model))
+	s.say("The question: " + term.CleanLine(standard.Question))
 	s.say(judgeNote)
 	pairs := make([]judge.Pair, len(pending))
 	for i, p := range pending {
 		pairs[i] = judge.Pair{Request: "user: " + p.Request, A: p.Baseline, B: p.Answer}
 	}
-	options := judge.Options{BaseURL: s.io.JudgeURL, Model: model, APIKey: key}
+	options := judge.Options{BaseURL: s.io.JudgeURL, Model: model, APIKey: key, Standard: standard}
 	showProgress := s.io.StderrTTY && !s.asJSON
 	if showProgress {
 		options.OnProgress = func(done, total int) {
@@ -312,6 +328,7 @@ func (s *session) judgeRerun(ctx context.Context, t *report.Trajectories, key st
 		p := v.PDifferent
 		t.Tasks[pending[i].Task].Runs[pending[i].Arm].AnswerPDifferent = &p
 		result.costUSD += v.CostUSD
+		t.Judge.CostUSD += v.CostUSD
 	}
 	report.Derive(t)
 	line := fmt.Sprintf("Judged %d of %d pairs for %s.", len(pending)-result.failed, len(pending), usd(result.costUSD))

@@ -74,6 +74,12 @@ The map (map, estimate --map)
                            and its replies are sent to it. About a cent per
                            200 pairs. rerun: compare each task's final
                            answer with the recording's, the same way.
+  --judge-question TEXT    map, rerun, judge: when two replies count as the
+                           same. strict: the same facts, commitments and
+                           next steps (the default for map). outcome: the
+                           same actions, decisions and findings, whatever
+                           is offered next (the default for rerun). Or a
+                           sentence of your own. Changing it judges again.
   Names are kept in ezswap-parts.json beside the trace file. Edit a name
   there to rename a part; give two parts one name to merge them.
 

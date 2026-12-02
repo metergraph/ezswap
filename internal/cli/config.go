@@ -32,7 +32,7 @@ var configShared = []string{
 }
 
 // Settings for a map, in map and estimate --map.
-var configMap = []string{"per-part", "part-key", "ignore", "only", "name", "judge"}
+var configMap = []string{"per-part", "part-key", "ignore", "only", "name", "judge", "judge-question"}
 
 // configKeys is the settings a command takes from the file. The rest of the
 // file is left for the other commands.
@@ -49,7 +49,7 @@ func configKeys(command string, mapMode bool) []string {
 		keys = append(keys, "sample")
 	case command == "rerun":
 		// A rerun runs the agent, not replays: it takes its own settings.
-		return []string{"models", "effects", "upstream", "port", "out", "command", "baseline", "no-noise-floor", "judge"}
+		return []string{"models", "effects", "upstream", "port", "out", "command", "baseline", "no-noise-floor", "judge", "judge-question"}
 	default:
 		return nil
 	}

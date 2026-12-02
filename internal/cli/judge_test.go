@@ -228,8 +228,62 @@ func TestJudgeCommandComparesARerunsFinalAnswers(t *testing.T) {
 	if err != nil || !strings.Contains(string(html), "answerPDifferent") {
 		t.Errorf("the page was not written with the verdicts: %v", err)
 	}
+	// A rerun's answers are judged by outcome unless another question is named.
+	if after.Judge == nil || after.Judge.Standard != "outcome" || after.Judge.Question != judge.Outcome.Question {
+		t.Errorf("the judge the rerun records: %+v", after.Judge)
+	}
 	// Judged once: a second run asks nothing.
 	if again := cli(t, args("judge", file), withJudge(server), nil); again.code != ExitOK || calls.Load() != 2 || !strings.Contains(again.stderr+again.stdout, "Nothing to judge") {
 		t.Errorf("%d, %d calls\n%s", again.code, calls.Load(), again.stderr)
+	}
+}
+
+// Another question is another judgement: the old verdicts are dropped and
+// every answer that is not word for word the recording's is asked about
+// again. A question the user wrote reaches the judge as written.
+func TestJudgeQuestionIsASetting(t *testing.T) {
+	var asked atomic.Value
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		body, _ := io.ReadAll(r.Body)
+		asked.Store(string(body))
+		io.WriteString(w, `{"answers":[{"type":"choice","name":"same","probabilities":[{"value":"L1","probability":0.9},{"value":"L2","probability":0.1}]}]}`)
+	}))
+	t.Cleanup(server.Close)
+	answer := func(text string) *report.Trajectory {
+		return &report.Trajectory{Finished: true, Same: true, Effects: []string{}, Missing: []string{}, Extra: []string{},
+			Turns: []report.TrajTurn{{Act: report.RunAct{Calls: []report.RunCall{}, Text: text}}}}
+	}
+	arms := []report.TrajArm{{ID: "recorded", Label: "big", Baseline: true}, {ID: "t1", Label: "small"}}
+	data, _ := json.Marshal(&report.Trajectories{Schema: report.TrajectorySchema, Arms: arms, EffectTools: []string{},
+		Tasks:   []report.TrajTask{{ID: "a", Text: "Ticket 1", Runs: map[string]*report.Trajectory{"recorded": answer("Refunded."), "t1": answer("Refunded. Reply here for more help.")}}},
+		Summary: []report.TrajSummary{{Arm: arms[0], Ran: 1}, {Arm: arms[1], Ran: 1, Same: 1}},
+	})
+	file := filepath.Join(t.TempDir(), "rerun.json")
+	if err := os.WriteFile(file, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out := cli(t, args("judge", file), withJudge(server), nil); out.code != ExitOK || calls.Load() != 2 || !strings.Contains(asked.Load().(string), "Offers of more help") {
+		t.Fatalf("the outcome question: %d, %d calls\n%s", out.code, calls.Load(), out.stderr)
+	}
+	if out := cli(t, args("judge", file, "--judge-question", "strict"), withJudge(server), nil); out.code != ExitOK || calls.Load() != 4 || !strings.Contains(asked.Load().(string), "commitments and next steps") {
+		t.Fatalf("the strict question: %d, %d calls\n%s", out.code, calls.Load(), out.stderr)
+	}
+	own := "Both replies name the same refund amount."
+	out := cli(t, args("judge", file, "--judge-question", own), withJudge(server), nil)
+	if out.code != ExitOK || calls.Load() != 6 || !strings.Contains(asked.Load().(string), own) || !strings.Contains(out.stdout+out.stderr, "The question: "+own) {
+		t.Fatalf("a question of the user's own: %d, %d calls\n%s", out.code, calls.Load(), out.stderr)
+	}
+	if after := readRerunFile(file); after.Judge.Standard != "custom" || after.Judge.Question != own || after.Summary[1].AnswersSame != 1 {
+		t.Errorf("the rerun after a custom question: %+v", after.Judge)
+	}
+	// The same question again asks nothing.
+	if cli(t, args("judge", file, "--judge-question", own), withJudge(server), nil); calls.Load() != 6 {
+		t.Errorf("%d calls after judging the same question twice", calls.Load())
+	}
+	// The option is not for commands that judge nothing.
+	if out := cli(t, args("demo", "--judge-question", "strict"), nil, nil); out.code != ExitUsage || !strings.Contains(out.stderr, "--judge-question is for map, rerun and judge") {
+		t.Errorf("demo took --judge-question: %d %s", out.code, out.stderr)
 	}
 }

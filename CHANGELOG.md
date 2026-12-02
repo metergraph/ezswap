@@ -15,6 +15,11 @@ may change the command line or the `run.json` format.
   with an answer, were cut off, refused or stopped on a tool call.
 - `rerun --judge` and `ezswap judge <rerun.json>` ask the judge whether
   each task's final answer says the same as the recording's.
+- `--judge-question` (`judge-question:` in `ezswap.yaml`) sets what the
+  judge asks: `strict` (the same facts, commitments and next steps, the
+  default for `map`), `outcome` (the same actions, decisions and findings,
+  the default for a rerun's final answers) or a sentence of your own. The
+  result file records the question, and another question judges again.
 - Every view ends in a sentence per model: a candidate to switch, a
   candidate for some parts and which it differs on, or not a like-for-like
   swap, with the change in cost. A rerun's sentence reads each model

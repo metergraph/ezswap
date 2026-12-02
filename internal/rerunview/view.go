@@ -377,7 +377,14 @@ func passesLines(s State, c ctx) []string {
 		}
 		lines = append(lines, "")
 		if judged {
-			lines = append(lines, " "+c.p.Muted("   A judge model read each final answer beside the recording's. Wording"), " "+c.p.Muted("   does not count. Read each model against the recorded model run again."))
+			note := "A judge model read each final answer beside the recording's."
+			if t.Judge != nil && t.Judge.Question != "" {
+				note += " It was asked: " + term.CleanLine(t.Judge.Question)
+			}
+			note += " Read each model against the recorded model run again."
+			for _, l := range term.Wrap(note, min(c.w-6, 96)) {
+				lines = append(lines, " "+c.p.Muted("   "+l))
+			}
 		} else {
 			lines = append(lines, " "+c.p.Muted("   The final answers were not compared. To compare them: ezswap judge rerun.json"))
 		}
