@@ -106,13 +106,6 @@ or with Go 1.26 or later:
 go install github.com/metergraph/ezswap/cmd/ezswap@latest
 ```
 
-or from npm, which installs the same native binary for your platform:
-
-```sh
-npx ezswap demo
-npm install -g ezswap
-```
-
 Prebuilt archives for macOS, Linux and Windows (amd64 and arm64) are on the
 [releases page](https://github.com/metergraph/ezswap/releases).
 
