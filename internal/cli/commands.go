@@ -20,6 +20,7 @@ import (
 	"github.com/metergraph/ezswap/demo"
 	"github.com/metergraph/ezswap/internal/core"
 	"github.com/metergraph/ezswap/internal/explore"
+	"github.com/metergraph/ezswap/internal/flow"
 	"github.com/metergraph/ezswap/internal/parts"
 	"github.com/metergraph/ezswap/internal/pricing"
 	"github.com/metergraph/ezswap/internal/providers"
@@ -515,7 +516,10 @@ func (s *session) run(file string, mapMode bool) (outcome, error) {
 	plan := setup.plan
 	s.notePlan(plan, setup.pricing)
 	help := pricingHelpURL(setup.pricing)
-	if mapMode {
+	if mapMode && s.step != "" {
+		// Analyze has just shown the parts: say what will be spent, briefly.
+		s.say(s.guidedEstimate(setup))
+	} else if mapMode {
 		s.say(s.explainMapEstimate(setup))
 	} else {
 		s.say(explainEstimate(plan, explainOptions{pricingHelpURL: help, allowUnpriced: s.v.bool("allow-unpriced")}))
@@ -542,7 +546,11 @@ func (s *session) run(file string, mapMode bool) (outcome, error) {
 		if !s.io.StdinTTY {
 			return outcome{}, &cliError{ExitRefused, "confirmation_required", "Refusing to spend without a confirmation. Pass --yes to run without a terminal."}
 		}
-		yes, err := s.ask("Spend up to " + usd(ceiling) + " (about " + usd(plan.Estimate.ExpectedUSD) + " expected)? [y/N] ")
+		question := "Spend up to " + usd(ceiling) + " (about " + usd(plan.Estimate.ExpectedUSD) + " expected)? [y/N] "
+		if s.step != "" {
+			question = flow.Margin + question
+		}
+		yes, err := s.ask(question)
 		if err != nil {
 			return outcome{}, err
 		}
@@ -567,6 +575,7 @@ func (s *session) run(file string, mapMode bool) (outcome, error) {
 		ToolVersion: Version,
 	}
 	var result *types.RunFile
+	started := time.Now()
 	if view {
 		display := s.display()
 		width := s.io.Columns
@@ -633,8 +642,20 @@ func (s *session) run(file string, mapMode bool) (outcome, error) {
 		return outcome{}, err
 	}
 	s.say("")
-	s.say(explainOutcome(result))
-	s.say("Wrote " + written.RunPath)
+	if s.step != "" {
+		d := s.display()
+		lines := strings.Split(explainOutcome(result), "\n")
+		mark, dot := "✓ ", " · "
+		if d.ascii {
+			mark, dot = "", " | "
+		}
+		lines[0] = d.paint.Bold(mark+strings.TrimSuffix(strings.ReplaceAll(lines[0], ". Spent ", dot+"spent "), ".")) + d.paint.Muted(dot+tui.Elapsed(time.Since(started)))
+		s.say(strings.Join(lines, "\n"))
+		s.say(d.paint.Muted("Wrote " + s.shownPath(written.RunPath)))
+	} else {
+		s.say(explainOutcome(result))
+		s.say("Wrote " + written.RunPath)
+	}
 	s.say("")
 	shown := s.shownPath(written.RunPath)
 	var mapFields object

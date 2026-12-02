@@ -450,6 +450,9 @@ func (p *OpenAICompatibleProvider) complete(ctx context.Context, call types.Repl
 		return failure(callFailed(CodeProviderError, "the endpoint returned an error instead of a reply", true, 0), flags)
 	}
 	reply := parseReply(body, result.Raw)
+	if call.Step != nil {
+		reply = stepReply(reply, body, result.Raw)
+	}
 	latency := result.LatencyMs
 	return types.ReplyOutcome{
 		Status:          "ok",

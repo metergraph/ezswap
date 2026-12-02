@@ -7,6 +7,27 @@ may change the command line or the `run.json` format.
 
 ## Unreleased
 
+- `map` replays agent steps. A call that offers tools, or whose conversation
+  holds tool calls and results, is replayed with its recorded history and
+  the same tools, and compared on its next action: the tools called and
+  their arguments, or the answer. No tool runs again. Steps are split into
+  parts by what production did next, such as `page_security @support-agent`.
+  Before, `map` left these calls out. See "Agent steps" in
+  `docs/sensitivity-map.md`.
+- For an agent, `map` samples whole runs: `--per-part N` is the latest N
+  runs, every step of each. The HTML page and the explorer open on the
+  agent: which model makes its decisions (runs where every decision matched
+  the recording, beside the cost of a run and production's own rerun),
+  where the chosen model decides differently, by turn and by recorded
+  decision, and one run turn by turn. The grid of parts is one key away
+  (`g`) in the explorer and folded at the foot of the page.
+- The guided workflow no longer stops with "--upstream is for record" when
+  a map is run straight after recording.
+- The guided workflow's screens and the map explorer keep a left margin,
+  wrap sentences at 88 columns and give the explorer's columns room for
+  their headers. Analyze lists an agent's steps under the agent, with what
+  each compares, and leaves a part with too few cases unticked.
+
 ## 0.2.0 (2026-11-30)
 
 - Opt-in anonymous telemetry. It is off by default: the guided workflow

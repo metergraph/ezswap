@@ -132,15 +132,13 @@ func (s *session) guided() (outcome, error) {
 	o := s.flowOptions()
 	traces := filepath.Join("ezswap-out", "traces.jsonl")
 	runFile := filepath.Join("ezswap-out", "run.json")
-	open := flow.Item{Title: "Open a finished map", Detail: "Step 3. Explore a run.json that an earlier map wrote.", Prompt: "Run file:", Value: runFile}
+	open := flow.Item{Title: "Open a map", Detail: "A run.json from an earlier map.", Prompt: "Run file:", Value: runFile}
 	if !exists(filepath.Join(s.io.Cwd, runFile)) {
 		open.Value = ""
 	}
-	start := flow.NewMenu("", "Where would you like to start?", []string{
-		"ezswap works in three steps. Record the model calls your app makes. Analyze them: the call sites found, the models to try and the price. Map where answers change on those models, beyond what production's own model changes when it is replayed twice.",
-	}, []flow.Item{
-		{Title: "Record my app's model calls", Detail: "Step 1. Run a local proxy your app sends its calls through."},
-		{Title: "Analyze a trace file", Detail: "Step 2. A file record wrote, or Langfuse, OpenTelemetry or raw provider logs.", Prompt: "Trace file:", Value: traces},
+	start := flow.NewMenu("", "", nil, []flow.Item{
+		{Title: "Record", Detail: "Run your app through a local proxy that copies each model call."},
+		{Title: "Analyze", Detail: "Pick models for a trace file and see the price.", Prompt: "Trace file:", Value: traces},
 		open,
 	})
 	if quit, err := s.askTelemetry(o); err != nil || quit {
@@ -171,8 +169,8 @@ func (s *session) guided() (outcome, error) {
 // guidedRecord asks for the upstream and records, fresh, until the person
 // stops it. It returns the trace file, or "" when nothing was recorded.
 func (s *session) guidedRecord(o flow.Options) (string, error) {
-	menu, err := flow.RunMenu(flow.NewMenu(stepRecord, "Record: where does your app send its model calls?", []string{
-		"ezswap forwards each call there unchanged and writes a copy to ezswap-out/traces.jsonl. Your app's key passes through and is never written. A previous recording is kept beside the new one.",
+	menu, err := flow.RunMenu(flow.NewMenu(stepRecord, "Where does your app send model calls?", []string{
+		"Calls are forwarded unchanged and copied to ezswap-out/traces.jsonl. API keys are never written.",
 	}, upstreams), o)
 	if err != nil || menu.Cancel {
 		return "", err
@@ -181,7 +179,12 @@ func (s *session) guidedRecord(o flow.Options) (string, error) {
 	s.v.strings["upstream"] = upstream
 	s.v.bools["fresh"] = true
 	s.step = stepRecord
-	if _, err := s.record(); err != nil {
+	_, err = s.record()
+	// These are record's options. Left set, the map that follows refuses
+	// them and the workflow ends at "run".
+	delete(s.v.strings, "upstream")
+	delete(s.v.bools, "fresh")
+	if err != nil {
 		return "", err
 	}
 	out, _ := s.v.str("out")
@@ -272,7 +275,24 @@ func (s *session) guidedPlan(file string, o flow.Options) (outcome, error) {
 	var rows []flow.PartRow
 	var all []string
 	for _, part := range setup.plan.Parts {
-		rows = append(rows, flow.PartRow{Name: part.Name, Source: part.Source, Cases: part.Available, Compared: comparedText(part, true), FreeText: part.Reason == parts.ReasonFreeText})
+		row := flow.PartRow{
+			Name: part.Name, Source: part.Source, Cases: part.Available, Compared: comparedText(part, true),
+			FreeText: part.Reason == parts.ReasonFreeText, TooFew: part.Reason == parts.ReasonTooFew,
+			Agent: part.Agent, Action: part.Action, Tools: part.Tools,
+		}
+		if part.Agent != "" && part.Reason == "" {
+			// The tool choice first, then this step's own arguments by
+			// their bare names.
+			for _, path := range part.Paths {
+				switch name := report.ShortPath(path); {
+				case path == "$.tool":
+					row.Fields = append([]string{"tool choice"}, row.Fields...)
+				default:
+					row.Fields = append(row.Fields, strings.TrimPrefix(name, part.Action+"."))
+				}
+			}
+		}
+		rows = append(rows, row)
 		all = append(all, part.Name)
 	}
 	if len(rows) == 0 {

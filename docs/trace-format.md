@@ -230,7 +230,7 @@ part keys and the names file.
 |---|---|
 | `content_unavailable` | The source did not carry the request. |
 | `content_truncated` | The source cut the request content. |
-| `tool_history` | The conversation holds tool calls or tool results. |
+| `tool_history` | The conversation holds tool calls or tool results. `map` replays such a call as an [agent step](sensitivity-map.md#agent-steps); this is the reason when it cannot (no tool definitions, or a shape steps are not read from) and for every other command. |
 | `unsupported_content` | A turn holds images, audio, files or other non-text parts. |
 | `no_messages` | No text turns remain. |
 | `last_turn_not_user` | The conversation ends with an assistant turn. |
@@ -240,7 +240,7 @@ part keys and the names file.
 | `unparseable_request` | The request is in a shape replay cannot read. |
 
 A request that offered tools but left the model free to answer in text is
-replayed without them and graded `partial`. A map leaves such a call out
-instead, and counts it in the estimate. A request that offered exactly one
+replayed without them and graded `partial`. A map replays it with its tools,
+as an [agent step](sensitivity-map.md#agent-steps). A request that offered exactly one
 tool and forced it is replayed with that tool forced, and production's output
 is that call's JSON arguments.

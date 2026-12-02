@@ -281,11 +281,7 @@ func FreeTextCases(run *types.RunFile) ([]types.Case, error) {
 	}
 	var out []types.Case
 	for _, group := range groups {
-		outputs := make([]*string, len(group.cases))
-		for i, kase := range group.cases {
-			outputs[i] = kase.Production.Output
-		}
-		if _, reason := parts.ComparedPaths(outputs, run.Settings.TrackedFields, run.Settings.IgnoredFields); reason == parts.ReasonFreeText {
+		if _, reason := parts.ComparedPathsOf(group.cases, run.Settings.TrackedFields, run.Settings.IgnoredFields); reason == parts.ReasonFreeText {
 			out = append(out, group.cases...)
 		}
 	}
@@ -294,7 +290,12 @@ func FreeTextCases(run *types.RunFile) ([]types.Case, error) {
 
 // ShortPath is a path as the map prints it: without the leading "$.".
 func ShortPath(path string) string {
-	return strings.TrimPrefix(strings.TrimPrefix(path, "$."), "$")
+	short := strings.TrimPrefix(strings.TrimPrefix(path, "$."), "$")
+	// An agent step's arguments read better by tool: "page_security.rule".
+	if rest, ok := strings.CutPrefix(short, "arguments."); ok && strings.Contains(rest, ".") {
+		return rest
+	}
+	return short
 }
 
 type mapGroup struct {
@@ -470,11 +471,7 @@ func BuildMap(run *types.RunFile, options MapOptions) (*Map, error) {
 		}
 	}
 	for _, group := range groups {
-		outputs := make([]*string, len(group.cases))
-		for i, kase := range group.cases {
-			outputs[i] = kase.Production.Output
-		}
-		paths, reason := parts.ComparedPaths(outputs, run.Settings.TrackedFields, run.Settings.IgnoredFields)
+		paths, reason := parts.ComparedPathsOf(group.cases, run.Settings.TrackedFields, run.Settings.IgnoredFields)
 		keys := append([]string(nil), group.keys...)
 		sort.Strings(keys)
 		part := MapPart{Keys: keys, Name: group.name, Source: sourceOf(keys), Sampled: len(group.cases), Paths: paths}
@@ -682,6 +679,7 @@ func mapTreatment(
 			"%s: a rerun of production's own model differs from its recording in %d of %d cases, most often at %s. A treatment can hardly exceed that; try --ignore '%s'.",
 			group.name, out.Rerun, out.Paired, ShortPath(worst.Path), worst.Path))
 	}
+	out.Notes = append(out.Notes, stepNotes(run, group, treatment, replays)...)
 	if PairedTest(staleOnly, itselfOnly) {
 		out.Notes = append(out.Notes, fmt.Sprintf(
 			"%s: production's own model no longer reproduces its recording (%d of %d cases, against %d between two reruns). The recording may be old, or a setting was not replayed.",
@@ -697,4 +695,74 @@ func mapTreatment(
 		}
 	}
 	return out
+}
+
+// stepCalls is how many tools an agent step's output calls: 0 for a text
+// answer, -1 when there is no output.
+func stepCalls(output *string) int {
+	if output == nil {
+		return -1
+	}
+	var action struct {
+		Tool      *string                    `json:"tool"`
+		Arguments map[string]json.RawMessage `json:"arguments"`
+	}
+	if json.Unmarshal([]byte(*output), &action) != nil || action.Tool == nil || action.Arguments == nil {
+		return 0
+	}
+	return len(action.Arguments)
+}
+
+// stepNotes say how a treatment would change the length of an agent's run,
+// as far as one step shows it: steps where it answers although production
+// called a tool, steps where it calls a tool although production answered,
+// and steps where it calls fewer tools in one turn. Each count comes with
+// the same count for a rerun of production's own model.
+func stepNotes(run *types.RunFile, group mapGroup, treatment types.Treatment, replays map[string]map[string]*types.Replay) []string {
+	type tally struct{ treatment, rerun int }
+	var steps int
+	var stops, goesOn, fewer tally
+	for _, kase := range group.cases {
+		if kase.Step == nil {
+			continue
+		}
+		arms := replays[kase.ID]
+		t, a1 := arms[treatment.ID], arms[types.ArmFloorA1]
+		if !ok(t) || (run.Settings.NoiseFloor && !ok(a1)) {
+			continue
+		}
+		recorded := stepCalls(kase.Production.Output)
+		if recorded < 0 {
+			continue
+		}
+		steps++
+		count := func(replay *types.Replay, add func(*tally)) {
+			if replay == nil || !ok(replay) {
+				return
+			}
+			calls := stepCalls(replay.Output)
+			switch {
+			case calls < 0:
+			case recorded > 0 && calls == 0:
+				add(&stops)
+			case recorded == 0 && calls > 0:
+				add(&goesOn)
+			case calls > 0 && calls < recorded:
+				add(&fewer)
+			}
+		}
+		count(t, func(x *tally) { x.treatment++ })
+		count(a1, func(x *tally) { x.rerun++ })
+	}
+	var notes []string
+	add := func(n tally, what string) {
+		if n.treatment > 0 && n.treatment > n.rerun {
+			notes = append(notes, fmt.Sprintf("%s: %s in %d of %d steps (a rerun of production's model: %d).",
+				group.name, what, n.treatment, steps, n.rerun))
+		}
+	}
+	add(stops, "it answered where production called a tool")
+	add(goesOn, "it called a tool where production answered, so the agent would run longer")
+	add(fewer, "it called fewer tools in one turn, so the agent would need more turns")
+	return notes
 }

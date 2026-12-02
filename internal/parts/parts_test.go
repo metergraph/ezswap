@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -305,5 +306,39 @@ func TestFieldsAnsweredWithNullAreCompared(t *testing.T) {
 	// Ignored paths stay out.
 	if paths, _ := ComparedPaths(outputs, nil, []string{"$.error_code"}); slices.Contains(paths, "$.error_code") {
 		t.Errorf("ignored path compared: %v", paths)
+	}
+}
+
+func TestAgentStepsSplitByWhatProductionDidNext(t *testing.T) {
+	step := func(id string, part *string, action string) types.Case {
+		c := kase(id, "You are a support agent.", part)
+		c.Step = &types.AgentStep{ToolNames: []string{"refund", "lookup"}, Action: action}
+		return c
+	}
+	cases := []types.Case{
+		step("1", str("agent"), "lookup"),
+		step("2", str("agent"), "answer"),
+		step("3", str("agent"), "lookup"),
+		step("4", nil, "lookup"),
+		kase("5", "You are a support agent.", nil),
+	}
+	parts, _ := Assign(cases, nil)
+	names := map[string]int{}
+	for _, part := range parts {
+		names[part.Name] = len(part.Cases)
+	}
+	hash := Fingerprint(cases[3])[:6]
+	want := map[string]int{"lookup @agent": 2, "answer @agent": 1, "lookup @agent-" + hash: 1, "part-" + Fingerprint(cases[4])[:6]: 1}
+	if !reflect.DeepEqual(names, want) {
+		t.Fatalf("parts %v, want %v", names, want)
+	}
+	if KeyOf(cases[3]) != StepPrefix+Fingerprint(cases[3])+":lookup" {
+		t.Errorf("key %s", KeyOf(cases[3]))
+	}
+	// The offered tools are part of the place, in any order.
+	other := step("6", nil, "lookup")
+	other.Step.ToolNames = []string{"lookup", "refund"}
+	if Fingerprint(other) != Fingerprint(cases[3]) || Fingerprint(cases[3]) == Fingerprint(cases[4]) {
+		t.Error("the fingerprint of a step")
 	}
 }

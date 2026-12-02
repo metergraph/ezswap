@@ -23,6 +23,12 @@ var css string
 //go:embed page.js
 var script string
 
+//go:embed runs.css
+var runsCSS string
+
+//go:embed runs.js
+var runsScript string
+
 // Warning is what the CLI says when it writes a page.
 const Warning = "The page holds the prompts and replies from the trace file: share it only where the traces may go."
 
@@ -84,6 +90,8 @@ type mapData struct {
 	Parts      []report.MapPart `json:"parts"`
 	Summary    summary          `json:"summary"`
 	Cases      []pageCase       `json:"cases"`
+	// The agents' runs turn by turn, when the map holds agent steps.
+	Runs *report.AgentRuns `json:"runs,omitempty"`
 }
 
 type runData struct {
@@ -100,6 +108,7 @@ func MapPage(run *types.RunFile, m *report.Map) ([]byte, error) {
 		Catalog: run.Catalog.Version, Created: run.CreatedAt,
 		Rule: report.MapRule, Footer: report.MapFooter, Parts: withNotes(m.Parts),
 		Judge: m.JudgeModel, JudgedNote: report.JudgedNote(m),
+		Runs: report.BuildRuns(run),
 	}
 	verdicts := map[string]map[string]judged{}
 	if run.Judge != nil {
@@ -189,11 +198,11 @@ func assemble(title string, data any) ([]byte, error) {
 	// connections are refused.
 	b.WriteString("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:\">\n")
 	b.WriteString("<meta name=\"generator\" content=\"ezswap\">\n")
-	b.WriteString("<title>" + html.EscapeString(title) + "</title>\n<style>\n" + css + "</style>\n</head>\n<body>\n")
+	b.WriteString("<title>" + html.EscapeString(title) + "</title>\n<style>\n" + css + runsCSS + "</style>\n</head>\n<body>\n")
 	b.WriteString("<main id=\"app\"><noscript>This report needs JavaScript to draw. Its data is in the page source.</noscript></main>\n")
 	b.WriteString("<script type=\"application/json\" id=\"replay-data\">")
 	b.Write(payload)
-	b.WriteString("</script>\n<script>\n" + strings.TrimSpace(script) + "\n</script>\n</body>\n</html>\n")
+	b.WriteString("</script>\n<script>\n" + strings.TrimSpace(runsScript) + "\n" + strings.TrimSpace(script) + "\n</script>\n</body>\n</html>\n")
 	return b.Bytes(), nil
 }
 

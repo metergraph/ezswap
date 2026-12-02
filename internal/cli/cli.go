@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/metergraph/ezswap/internal/flow"
 	"github.com/metergraph/ezswap/internal/mapview"
 	"io"
 	"io/fs"
@@ -264,6 +265,17 @@ func (s *session) configured(name string) bool {
 func (s *session) say(text string) {
 	if s.asJSON {
 		return
+	}
+	if s.step != "" {
+		// The guided workflow's screens keep a left margin; so does what it
+		// prints between them.
+		lines := strings.Split(text, "\n")
+		for i, line := range lines {
+			if line != "" {
+				lines[i] = flow.Margin + line
+			}
+		}
+		text = strings.Join(lines, "\n")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

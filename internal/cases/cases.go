@@ -20,6 +20,11 @@ type PrepareCaseOptions struct {
 	// Replay calls whose production request searched the web, without search.
 	// Off by default: such a call is not replayable ("web_search_not_replayed").
 	AllowNoSearch bool
+	// Read a call that offers tools the model is free to use, or that
+	// carries tool calls and results, as an agent step (see step.go). Off,
+	// the first is replayed without its tools and the second is not
+	// replayable ("tool_history").
+	AgentSteps bool
 }
 
 // ToolsNotOffered is added to `missing` when production offered tools the
@@ -196,6 +201,15 @@ func PrepareCase(call types.CapturedCall, options PrepareCaseOptions) types.Case
 		return finish(types.ContentTruncated)
 	}
 	parsed, err := requestMessagesSafe(payload)
+	if options.AgentSteps && isStep(payload, err) {
+		if reason := prepareStep(&kase, payload, call); reason != "" {
+			return finish(reason)
+		}
+		if webSearch && !options.AllowNoSearch {
+			return finish(types.WebSearchNotReplayed)
+		}
+		return finish("")
+	}
 	if err != nil {
 		var refusal *NotReplayable
 		if errors.As(err, &refusal) {

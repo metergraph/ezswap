@@ -293,6 +293,56 @@ func (s *session) explainMapEstimate(setup *setupResult) string {
 	return strings.Join(lines, "\n")
 }
 
+// guidedEstimate is the estimate as the guided workflow prints it before
+// the spend prompt. Analyze has just shown the parts, so it gives the size
+// of the run and the money as labelled lines, and leaves the table out.
+func (s *session) guidedEstimate(setup *setupResult) string {
+	plan := setup.plan
+	d := s.display()
+	estimate := plan.Estimate
+	perCase := len(plan.Treatments)
+	floor := ""
+	if plan.FloorEndpoint != "" {
+		perCase += 2
+		floor = ", twice on production's"
+	}
+	pair := func(label, value string, dim bool) string {
+		if dim {
+			value = d.paint.Muted(value)
+		}
+		return d.paint.Muted(term.PadEnd(label, 11)) + value
+	}
+	lines := []string{
+		"",
+		d.paint.Bold(plural(estimate.Replayable*perCase, "call")) + "  " + d.paint.Muted(fmt.Sprintf("%s on %s%s",
+			plural(estimate.Replayable, "case"), plural(len(plan.Treatments), "model"), floor)),
+		"",
+		pair("Expected", usd(estimate.ExpectedUSD), false),
+		pair("At most", usd(estimate.UpperBoundUSD), false),
+		pair("Budget", usd(plan.Settings.BudgetUSD), false),
+	}
+	if s.v.bool("judge") {
+		pairs := 0
+		for _, part := range plan.Parts {
+			if part.Reason == parts.ReasonFreeText {
+				pairs += part.Sampled * (len(plan.Treatments) + 2)
+			}
+		}
+		if pairs > 0 {
+			lines = append(lines, pair("Judge", fmt.Sprintf("%s, about %s, outside the budget",
+				plural(pairs, "reply pair"), usd(float64(pairs)*judgePairUSD)), true))
+		}
+	}
+	if estimate.ExpectedUSD <= plan.Settings.BudgetUSD && estimate.UpperBoundUSD > plan.Settings.BudgetUSD {
+		lines = append(lines, "", d.paint.Muted("Stops at the budget, largest parts first."))
+	}
+	if len(estimate.Unpriced) > 0 {
+		lines = append(lines, "", "No price for: "+strings.Join(estimate.Unpriced, ", ")+". Their calls are not in the estimate.")
+	}
+	lines = append(lines, "")
+	return strings.Join(lines, "\n")
+}
+
 func (s *session) estimateMap(setup *setupResult) (outcome, error) {
 	plan := setup.plan
 	s.say(s.explainMapEstimate(setup))

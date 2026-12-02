@@ -49,10 +49,15 @@ func (c ctx) cut(text string, width int) string {
 func ScreenLines(s State, o Screen) []string {
 	columns, rows := max(20, o.Columns), max(6, o.Rows)
 	s.Columns, s.Rows = columns, rows
-	c := ctx{p: o.Paint, w: columns, ascii: o.ASCII}
+	// One more column of margin than the views draw themselves: two in all.
+	c := ctx{p: o.Paint, w: columns - 1, ascii: o.ASCII}
 	height := rows - 3
 	var body []string
 	switch s.View {
+	case ViewAgent:
+		body = agentLines(s, c)
+	case ViewRun:
+		body = scrolled(runLines(s, c), s.Scroll, height)
 	case ViewGrid:
 		body = gridLines(s, c)
 	case ViewCell:
@@ -60,7 +65,7 @@ func ScreenLines(s State, o Screen) []string {
 	default:
 		body = scrolled(caseLines(s, c), s.Scroll, height)
 	}
-	lines := []string{header(s, c), c.p.Line(strings.Repeat(c.g("─", "-"), columns))}
+	lines := []string{" " + header(s, c), " " + c.p.Line(strings.Repeat(c.g("─", "-"), max(1, columns-4)))}
 	lines = append(lines, body...)
 	for len(lines) < rows-1 {
 		lines = append(lines, "")
@@ -74,7 +79,7 @@ func ScreenLines(s State, o Screen) []string {
 		if o.ASCII {
 			l = term.ToAscii(l)
 		}
-		out[i] = term.Fit(l, columns, term.AlignLeft, c.g("…", "~"))
+		out[i] = " " + term.Fit(l, columns-1, term.AlignLeft, c.g("…", "~"))
 	}
 	return out
 }
@@ -91,7 +96,7 @@ func scrolled(lines []string, at, height int) []string {
 
 func header(s State, c ctx) string {
 	m := s.Data.Map
-	logo := c.p.Brand(c.g("▁▃▅▇", "::")) + " " + c.p.Bold("ezswap map")
+	logo := c.p.Brand(c.g(term.Logo, term.LogoASCII)) + " " + c.p.Bold("ezswap map")
 	if s.Data.Step != "" {
 		logo += "  " + c.p.Muted(s.Data.Step)
 	}
@@ -101,21 +106,32 @@ func header(s State, c ctx) string {
 		fmt.Sprintf("%d cases per part", m.PerPart),
 		"spent " + core.FormatUSD(m.SpentUSD),
 	}
+	if runs := s.Data.Runs; runs != nil {
+		// An agent is sampled by run.
+		facts = []string{fmt.Sprintf("%d %s", len(runs.Runs), plural(len(runs.Runs), "run", "runs")), term.CleanLine(m.File), "spent " + core.FormatUSD(m.SpentUSD)}
+	}
 	return logo + "  " + c.p.Muted(strings.Join(facts, c.g(" · ", " | ")))
 }
 
 func footer(s State, c ctx) string {
 	var keys []string
 	switch s.View {
+	case ViewAgent:
+		keys = []string{c.g("↑↓", "up, down") + " model", "enter runs", "t reworded answers", "g grid", "q quit"}
+	case ViewRun:
+		keys = []string{c.g("←→", "left, right") + " run", "n next off", "esc back", "q quit"}
 	case ViewGrid:
 		keys = []string{c.g("←↑↓→", "arrows") + " move", "enter open", "q quit"}
+		if s.Data.Runs != nil {
+			keys = []string{c.g("←↑↓→", "arrows") + " move", "enter open", "esc models", "q quit"}
+		}
 	case ViewCell:
 		keys = []string{c.g("↑↓", "up, down") + " choose", "enter open", "a all cases", "esc back", "q quit"}
 	default:
 		keys = []string{c.g("↑↓", "up, down") + " scroll", c.g("←→", "left, right") + " previous, next", "esc back", "q quit"}
 	}
 	if s.Data.HTMLPath != "" {
-		keys = append(keys[:len(keys)-1], "o open page", keys[len(keys)-1])
+		keys = append(keys[:len(keys)-1], "o page", keys[len(keys)-1])
 	}
 	keys = append(keys, "? help")
 	return c.p.Muted(" " + strings.Join(keys, "   "))
@@ -156,11 +172,15 @@ func gridLines(s State, c ctx) []string {
 	}
 	modelW = min(modelW, 34)
 	costW := 10
-	cellW := 15
 	n := len(d.Parts)
-	if n > 0 {
-		cellW = max(13, min(20, (c.w-modelW-costW-4)/n))
+	// A column is as wide as its header, within limits: a cut header hides
+	// which part it is.
+	heads := partHeads(d.Parts)
+	cellW := 15
+	for _, h := range heads {
+		cellW = max(cellW, term.Width(h)+3)
 	}
+	cellW = min(cellW, 24)
 	// The parts that fit, scrolled to keep the selected one in view.
 	fit := max(1, (c.w-modelW-costW-4)/cellW)
 	first := min(max(0, s.Col-fit+1), max(0, n-fit))
@@ -171,10 +191,10 @@ func gridLines(s State, c ctx) []string {
 		}
 		return " "
 	}
-	lines := []string{"", " " + c.p.Bold("Each model on each part") + c.p.Muted(". Choose a cell to see the cases behind it."), ""}
+	lines := []string{"", " " + c.p.Bold("Models by part") + c.p.Muted("  N/M answers changed. Enter opens a cell."), ""}
 	head := " " + term.PadEnd("", modelW) + more(first > 0, c.g("‹", "<"))
-	for _, part := range d.Parts[first:last] {
-		head += term.PadEnd(c.cut(part.Name, cellW-2), cellW)
+	for _, h := range heads[first:last] {
+		head += term.PadEnd(c.cut(h, cellW-2), cellW)
 	}
 	lines = append(lines, c.p.Muted(head)+more(last < n, c.g("›", ">"))+c.p.Muted("COST/CALL"))
 	for ti, t := range m.Treatments {
@@ -213,24 +233,51 @@ func gridLines(s State, c ctx) []string {
 		}
 		what += labelName(mt.Result) + reason + "."
 	}
-	for _, l := range term.Wrap(what, c.w-2) {
+	proseW := min(c.w-2, 88)
+	for _, l := range term.Wrap(what, proseW) {
 		lines = append(lines, " "+l)
 	}
-	lines = append(lines, "")
-	notes := []string{}
-	if note := report.JudgedNote(m); note != "" {
-		notes = append(notes, note)
+	// The rule in a line; ? has the rest.
+	notes := []string{"beyond: changed more than production's own rerun did (sign test, 5%). Not a verdict on better or worse."}
+	if m.JudgeModel != "" {
+		notes = append(notes, "Free-text parts were compared by "+m.JudgeModel+".")
 	}
-	notes = append(notes, report.MapRule, report.MapFooter)
 	for _, n := range notes {
-		for _, l := range term.Wrap(term.CleanLine(n), c.w-2) {
+		lines = append(lines, "")
+		for _, l := range term.Wrap(term.CleanLine(n), proseW) {
 			lines = append(lines, " "+c.p.Muted(l))
 		}
 	}
 	if anyCut(d) {
-		lines = append(lines, " "+c.p.Muted("*: replies cut off at the output cap. Open the cell to see whether reasoning used the cap."))
+		lines = append(lines, " "+c.p.Muted("* replies cut off at the output cap"))
 	}
 	return lines
+}
+
+// partHeads is the grid's column headers: the part names, without the
+// " @agent" ending when every part is a step of one agent.
+func partHeads(all []report.MapPart) []string {
+	heads := make([]string, len(all))
+	suffix := ""
+	for i, part := range all {
+		heads[i] = term.CleanLine(part.Name)
+		at := strings.LastIndex(heads[i], " @")
+		switch {
+		case at < 0:
+			suffix = "\x00"
+		case i == 0:
+			suffix = heads[i][at:]
+		case heads[i][at:] != suffix:
+			suffix = "\x00"
+		}
+	}
+	if len(all) < 2 || suffix == "\x00" || suffix == "" {
+		return heads
+	}
+	for i := range heads {
+		heads[i] = strings.TrimSuffix(heads[i], suffix)
+	}
+	return heads
 }
 
 func anyCut(d *Data) bool {
@@ -520,6 +567,8 @@ var helpText = []string{
 	"Grid      arrows or h j k l move, enter opens a cell",
 	"Cell      up and down choose a case, enter opens it, a shows every case",
 	"Case      up and down scroll, left and right step through the cases",
+	"Agent     up and down choose a model, enter opens its runs, g the grid",
+	"Run       left and right step through runs, n the next that differs",
 	"Anywhere  esc goes back, o opens the HTML page, q quits",
 }
 

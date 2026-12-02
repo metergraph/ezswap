@@ -29,6 +29,13 @@ const (
 	// version of the recipe: change it when Fingerprint changes.
 	FingerprintPrefix = "fp1:"
 
+	// StepPrefix starts the key of an unnamed agent step: a fingerprint, a
+	// colon, and what production did next.
+	StepPrefix = "step1:"
+	// StepSeparator joins what production did next to the agent's name. The
+	// action comes first, so a shortened name still tells the parts apart.
+	StepSeparator = " @"
+
 	SourceName        = "name"
 	SourceFingerprint = "fingerprint"
 	SourceMixed       = "mixed"
@@ -55,6 +62,12 @@ func Fingerprint(kase types.Case) string {
 	if kase.ForcedTool != nil {
 		tools = append(tools, kase.ForcedTool.Name)
 	}
+	if kase.Step != nil {
+		// An agent is the same place whichever step it is on: its offered
+		// tools, in name order.
+		tools = append(tools, kase.Step.ToolNames...)
+		sort.Strings(tools)
+	}
 	schema := ""
 	if len(kase.ResponseFormat) > 0 && string(kase.ResponseFormat) != "null" {
 		var compact bytes.Buffer
@@ -74,7 +87,18 @@ func Fingerprint(kase types.Case) string {
 
 // KeyOf is the part key of a replayable case: its explicit name, else its
 // fingerprint.
+//
+// An agent's steps are split by what production did next (the tool it
+// called, or "answer"), so each part compares like with like: the steps
+// where production looked up an order are one part, the steps where it
+// answered are another.
 func KeyOf(kase types.Case) string {
+	if kase.Step != nil {
+		if kase.Part != nil && *kase.Part != "" {
+			return NamePrefix + kase.Step.Action + StepSeparator + *kase.Part
+		}
+		return StepPrefix + Fingerprint(kase) + ":" + kase.Step.Action
+	}
 	if kase.Part != nil && *kase.Part != "" {
 		return NamePrefix + *kase.Part
 	}
@@ -86,6 +110,13 @@ func KeyOf(kase types.Case) string {
 func DefaultName(key string) string {
 	if name, ok := strings.CutPrefix(key, NamePrefix); ok {
 		return name
+	}
+	if rest, ok := strings.CutPrefix(key, StepPrefix); ok {
+		hash, action, _ := strings.Cut(rest, ":")
+		if len(hash) > 6 {
+			hash = hash[:6]
+		}
+		return action + StepSeparator + "agent-" + hash
 	}
 	hash := strings.TrimPrefix(key, FingerprintPrefix)
 	if len(hash) > 6 {

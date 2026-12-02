@@ -8,6 +8,8 @@ import (
 	"math"
 	"strings"
 
+	"github.com/metergraph/ezswap/internal/cases"
+	"github.com/metergraph/ezswap/internal/cases/jsval"
 	"github.com/metergraph/ezswap/internal/types"
 )
 
@@ -58,8 +60,16 @@ func BuildPayload(call types.ReplayCall, options PayloadOptions) map[string]any 
 	if call.System != nil && *call.System != "" {
 		messages = append(messages, map[string]any{"role": "system", "content": *call.System})
 	}
-	for _, message := range call.Messages {
-		messages = append(messages, map[string]any{"role": message.Role, "content": message.Content})
+	if call.Step != nil {
+		var recorded []json.RawMessage
+		_ = json.Unmarshal(call.Step.Messages, &recorded)
+		for _, message := range recorded {
+			messages = append(messages, message)
+		}
+	} else {
+		for _, message := range call.Messages {
+			messages = append(messages, map[string]any{"role": message.Role, "content": message.Content})
+		}
 	}
 	model := options.Model
 	if model == "" {
@@ -94,12 +104,52 @@ func BuildPayload(call types.ReplayCall, options PayloadOptions) map[string]any 
 		body["tools"] = []any{forced.Tool}
 		body["tool_choice"] = forced.ToolChoice
 	}
+	if call.Step != nil {
+		body["tools"] = cloneJSON(call.Step.Tools)
+		if HasJSON(call.Step.ToolChoice) {
+			body["tool_choice"] = cloneJSON(call.Step.ToolChoice)
+		}
+	}
 	for key, value := range options.Extra {
 		if _, taken := body[key]; !taken {
 			body[key] = value
 		}
 	}
 	return body
+}
+
+// StepMessageCount is how many messages a step's conversation holds.
+func StepMessageCount(step *types.AgentStep) int {
+	var recorded []json.RawMessage
+	_ = json.Unmarshal(step.Messages, &recorded)
+	return len(recorded)
+}
+
+// stepReply reads the reply to an agent step: its tool calls as the action
+// they are compared as, else its text.
+func stepReply(reply ParsedReply, body map[string]any, raw []byte) ParsedReply {
+	message := object(object(index(body["choices"], 0))["message"])
+	var text *string
+	if s, ok := message["content"].(string); ok && strings.TrimSpace(s) != "" {
+		text = &s
+	}
+	var calls any = message["tool_calls"]
+	if ordered, err := jsval.Parse(string(raw)); err == nil {
+		// The reply's own key order, for arguments sent as an object.
+		if list, ok := jsval.Get(ordered, "choices").([]any); ok && len(list) > 0 {
+			calls = jsval.Get(jsval.Get(list[0], "message"), "tool_calls")
+		}
+	}
+	reply.Output, _ = cases.StepAction(calls, text)
+	reply.FromToolCall = reply.Output != nil && text != reply.Output
+	return reply
+}
+
+func index(value any, i int) any {
+	if list, ok := value.([]any); ok && i < len(list) {
+		return list[i]
+	}
+	return nil
 }
 
 // HasJSON says a raw JSON value is there: not nil, empty or a JSON null.

@@ -37,7 +37,7 @@ func TestPlanStartsOnTheModels(t *testing.T) {
 		t.Fatalf("%+v ready %v", p.Choice, p.Ready())
 	}
 	frame := strings.Join(PlanFrame(p, term.PlainPaint(), false), "\n")
-	for _, want := range []string{"step 2 of 3", "Analyze", "PARTS", "route-ticket", "48 cases, 2 fields", "MODELS TO TRY", "anthropic/claude-haiku-5.5", "Endpoint", "vercel", "Cases per part", "40", "Judge free text", "Run the map", "400 calls. Expected $0.44, at most $0.92. Budget $5.00."} {
+	for _, want := range []string{"step 2 of 3", "Analyze", "PARTS", "route-ticket", "40 of 48 cases", "2 fields", "MODELS TO TRY", "anthropic/claude-haiku-5.5", "Endpoint", "vercel", "Cases per part", "40", "Judge free text", "Run the map", "400 calls. Expected $0.44, at most $0.92. Budget $5.00."} {
 		if !strings.Contains(frame, want) {
 			t.Errorf("frame lacks %q:\n%s", want, frame)
 		}

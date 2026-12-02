@@ -110,9 +110,10 @@ func (m Menu) next(step int) int {
 // MenuFrame is the menu as lines, each fitted to the width.
 func MenuFrame(m Menu, paint term.Paint, ascii bool) []string {
 	w := max(40, m.Width)
-	lines := header(m.Step, m.Title, paint, w, ascii)
+	lines := header(m.Step, m.Title, paint, inner(w), ascii)
+	lines = append(lines, "")
 	for _, l := range m.Intro {
-		lines = append(lines, term.Wrap(l, w-2)...)
+		lines = append(lines, term.Wrap(l, prose(w))...)
 	}
 	if len(m.Intro) > 0 {
 		lines = append(lines, "")
@@ -137,7 +138,7 @@ func MenuFrame(m Menu, paint term.Paint, ascii bool) []string {
 		}
 		lines = append(lines, mark+number+title)
 		if it.Detail != "" {
-			for _, d := range term.Wrap(term.CleanLine(it.Detail), w-8) {
+			for _, d := range term.Wrap(term.CleanLine(it.Detail), prose(w)-7) {
 				lines = append(lines, "       "+paint.Muted(d))
 			}
 		}

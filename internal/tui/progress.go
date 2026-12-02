@@ -371,7 +371,7 @@ func (m Progress) Frame() string {
 		}
 	}
 	for i, l := range lines {
-		lines[i] = term.Truncate(l, w, m.ell())
+		lines[i] = "  " + term.Truncate(l, max(20, w-4), m.ell())
 		if m.ASCII {
 			lines[i] = term.ToAscii(lines[i])
 		}

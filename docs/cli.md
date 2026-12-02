@@ -183,7 +183,7 @@ display options:
 |---|---|---|
 | `--judge` | off | `map`: compare free-text parts with a judge model. `estimate --map`: show those parts as judged and price the judging. See [judged parts](sensitivity-map.md#judged-free-text-parts). |
 | `--map` | off | `estimate`: list the parts and price a map. `demo`: print the bundled map. `report`: accepted on a run that `map` made (which prints the map either way), a usage error on any other run. |
-| `--per-part N` | 20 | The latest N replayable cases of each part, one per trace id (10 to 200). |
+| `--per-part N` | 20 | The latest N replayable cases of each part, one per trace id (10 to 200). For an agent, the latest N runs, every step of each: see [agent steps](sensitivity-map.md#agent-steps). |
 | `--part-key KEY` | none | The key that holds the part name in your records. See [trace formats](trace-format.md#parts). |
 | `--ignore PATH` | none | Leave a field out of the comparison, such as a generated id: `--ignore '$.request_id'`. Repeat it, or separate paths with commas. |
 | `--only NAME` | all parts | Keep these parts, by name or key. Repeat it, or separate names with commas. |
