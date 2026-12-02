@@ -287,3 +287,20 @@ func TestPlanWithoutObjectivesHasNoObjectiveRow(t *testing.T) {
 		t.Errorf("OBJECTIVE shown without objectives")
 	}
 }
+
+func TestMenuWrapsAValueTooLongForTheLine(t *testing.T) {
+	long := "uv run --quiet --no-project --with openai python agent.py --base-url http://127.0.0.1:8787/v1 --model anthropic/claude-sonnet-5.5 --workers 6"
+	m := NewMenu("", "Start", nil, []Item{{Title: "Rerun", Prompt: "Command that runs your agent:", Value: long}})
+	m.Width = 80
+	m = ReduceMenu(m, "enter")
+	text := strings.Join(MenuFrame(m, term.PlainPaint(), false), "\n")
+	if strings.Contains(text, "…") || !strings.Contains(text, "--workers 6") || !strings.Contains(text, "anthropic/claude-sonnet-5.5") {
+		t.Errorf("the command is cut off:\n%s", text)
+	}
+	// A short value stays on the prompt's line.
+	short := NewMenu("", "Start", nil, []Item{{Title: "Open", Prompt: "Run file:", Value: "run.json"}})
+	short.Width = 80
+	if text := strings.Join(MenuFrame(ReduceMenu(short, "enter"), term.PlainPaint(), false), "\n"); !strings.Contains(text, "Run file: run.json") {
+		t.Errorf("a short value moved:\n%s", text)
+	}
+}

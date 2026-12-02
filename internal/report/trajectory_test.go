@@ -1,6 +1,7 @@
 package report
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"strings"
@@ -175,5 +176,85 @@ func TestTargetAndSaved(t *testing.T) {
 	}
 	if _, ok := tr.Saved(tr.Summary[2]); ok {
 		t.Error("a pass with no cost has no saving")
+	}
+}
+
+func TestSameEndStateNeedsBothRunsToFinish(t *testing.T) {
+	str := func(s string) *string { return &s }
+	lookup := [2]string{"lookup", `{"id":"A"}`}
+	// Both stop part way through the tool loop, with the same calls made.
+	recorded := []types.CapturedCall{agentCall("a", "prod", 1, 1, 0, 1, "", lookup)}
+	other := []types.CapturedCall{agentCall("a", "small", 1, 1, 0, 1, "", lookup)}
+	got := BuildTrajectories([]ArmCalls{{Arm: TrajArm{ID: "recorded"}, Calls: recorded}, {Arm: TrajArm{ID: "t1"}, Calls: other}}, nil, nil)
+	if run := got.Tasks[0].Runs["t1"]; run.Same || run.Finished {
+		t.Errorf("two unfinished runs are not the same end state: %+v", run)
+	}
+	// A reply cut off at the output limit is not an answer.
+	cut := agentCall("a", "small", 1, 1, 0, 1, "Half a rep")
+	cut.Response.FinishReason = str("length")
+	full := agentCall("a", "prod", 1, 1, 0, 1, "A whole reply.")
+	got = BuildTrajectories([]ArmCalls{{Arm: TrajArm{ID: "recorded"}, Calls: []types.CapturedCall{full}}, {Arm: TrajArm{ID: "t1"}, Calls: []types.CapturedCall{cut}}}, nil, nil)
+	if run := got.Tasks[0].Runs["t1"]; run.Same || run.Finished || run.Ending != EndCut {
+		t.Errorf("a cut-off reply counted as finished: %+v", run)
+	}
+}
+
+func TestEffectsKeepTheirJSONTypes(t *testing.T) {
+	call := func(arguments string) RunCall { return RunCall{Tool: "refund", Arguments: json.RawMessage(arguments)} }
+	for _, pair := range [][2]string{
+		{`{"id":"123"}`, `{"id":123}`},
+		{`{"owner":null}`, `{"owner":""}`},
+		{`{"ok":"true"}`, `{"ok":true}`},
+	} {
+		if a, b := effectOf(call(pair[0])), effectOf(call(pair[1])); a == b {
+			t.Errorf("%s and %s are one effect: %q", pair[0], pair[1], a)
+		}
+	}
+	if got := effectOf(call(`{"team":"billing","amount":20}`)); got != "refund (amount 20, team billing)" {
+		t.Errorf("an ordinary string lost its plain form: %q", got)
+	}
+}
+
+func TestTasksWithoutATraceIDAreKeyedByTheFirstUserInput(t *testing.T) {
+	// OpenAI Responses requests carry "input", which the step reader does
+	// not read: two tasks must still be two tasks.
+	responses := func(text string) types.CapturedCall {
+		call := agentCall("x", "prod", 1, 1, 0, 1, "Done.")
+		call.TraceID = nil
+		call.Request = map[string]any{"input": []any{map[string]any{"role": "user", "content": []any{map[string]any{"type": "input_text", "text": text}}}},
+			"tools": []any{map[string]any{"type": "function", "name": "lookup"}}}
+		return call
+	}
+	got := BuildTrajectories([]ArmCalls{{Arm: TrajArm{ID: "recorded"}, Calls: []types.CapturedCall{responses("Refund order 1"), responses("Where is order 2?")}}}, nil, nil)
+	if len(got.Tasks) != 2 {
+		t.Fatalf("two tasks became %d", len(got.Tasks))
+	}
+	if firstUserInput(map[string]any{"input": "plain"}) != "plain" || firstUserInput(map[string]any{"messages": []any{}}) != "" {
+		t.Error("firstUserInput")
+	}
+}
+
+func TestAnAnswerThatIsJSONNamingAToolIsStillAnAnswer(t *testing.T) {
+	answer := agentCall("a", "prod", 1, 1, 0, 1, `{"tool":"lookup","arguments":{"id":"A"}}`)
+	got := BuildTrajectories([]ArmCalls{{Arm: TrajArm{ID: "recorded"}, Calls: []types.CapturedCall{answer}}}, nil, nil)
+	run := got.Tasks[0].Runs["recorded"]
+	if !run.Finished || len(run.Effects) != 0 || len(run.Turns[0].Act.Calls) != 0 || run.Answer() == "" {
+		t.Errorf("a text answer was read as a tool call: %+v", run)
+	}
+}
+
+func TestAPassThatMissedTasksGetsNoVerdictOfAgreement(t *testing.T) {
+	tr := &Trajectories{Arms: []TrajArm{{ID: "recorded", Baseline: true}, {ID: "again", Again: true}, {ID: "t1"}}}
+	for i := 0; i < 4; i++ {
+		runs := map[string]*Trajectory{"recorded": {Same: true, Finished: true}, "again": {Same: true, Finished: true}}
+		if i == 0 {
+			runs["t1"] = &Trajectory{Same: true, Finished: true}
+		}
+		tr.Tasks = append(tr.Tasks, TrajTask{ID: fmt.Sprint(i), Runs: runs})
+	}
+	tr.Summary = []TrajSummary{{Arm: tr.Arms[0], Ran: 4, Same: 4}, {Arm: tr.Arms[1], Ran: 4, Same: 4}, {Arm: tr.Arms[2], Ran: 1, Same: 1}}
+	rerunVerdicts(tr)
+	if s := tr.Summary[2]; s.Kind != VerdictUnknown || !strings.Contains(s.Verdict, "Ran 1 of the 4 recorded tasks") {
+		t.Errorf("%q: %s", s.Kind, s.Verdict)
 	}
 }

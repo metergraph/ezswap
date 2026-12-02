@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/metergraph/ezswap/internal/cases"
+	"github.com/metergraph/ezswap/internal/cases/jsval"
 	"github.com/metergraph/ezswap/internal/types"
 )
 
@@ -252,8 +253,10 @@ func effectOf(call RunCall) string {
 	parts := make([]string, len(keys))
 	for i, key := range keys {
 		value := decided[key]
+		// A string is shown without its quotes, unless it would then read
+		// as another JSON value: "123" is not 123, and "" is not null.
 		var text string
-		if json.Unmarshal([]byte(value), &text) == nil {
+		if strings.HasPrefix(value, `"`) && json.Unmarshal([]byte(value), &text) == nil && text != "" && !json.Valid([]byte(text)) {
 			value = text
 		}
 		parts[i] = key + " " + value
@@ -262,6 +265,40 @@ func effectOf(call RunCall) string {
 		return toolOf(call)
 	}
 	return toolOf(call) + " (" + strings.Join(parts, ", ") + ")"
+}
+
+// firstUserInput is the first thing the user said in a request the step
+// reader does not read: an OpenAI Responses "input" or Gemini "contents".
+// It is "" when there is none.
+func firstUserInput(request any) string {
+	for _, field := range []string{"input", "contents"} {
+		value := jsval.Get(request, field)
+		if text, ok := value.(string); ok {
+			return text
+		}
+		items, _ := value.([]any)
+		for _, item := range items {
+			if !jsval.IsObject(item) {
+				continue
+			}
+			if role, ok := jsval.Get(item, "role").(string); ok && role != "user" {
+				continue
+			}
+			for _, key := range []string{"content", "parts"} {
+				content := jsval.Get(item, key)
+				if text, ok := content.(string); ok && text != "" {
+					return text
+				}
+				pieces, _ := content.([]any)
+				for _, piece := range pieces {
+					if text, ok := jsval.Get(piece, "text").(string); ok && text != "" {
+						return text
+					}
+				}
+			}
+		}
+	}
+	return ""
 }
 
 func sum(values ...*float64) *float64 {
@@ -295,6 +332,9 @@ func trajectoriesOf(calls []types.CapturedCall, effects map[string]bool, price P
 				break
 			}
 		}
+		if first == "" {
+			first = firstUserInput(call.Request)
+		}
 		key := taskKey(call, first)
 		run := out[key]
 		if run == nil {
@@ -313,10 +353,17 @@ func trajectoriesOf(calls []types.CapturedCall, effects map[string]bool, price P
 		if call.Response.ToolCalls != nil {
 			toolCalls = call.Response.ToolCalls
 		}
-		output, _ := cases.StepAction(toolCalls, call.Response.Text)
-		act := runAct(output)
-		if act == nil {
-			act = &RunAct{Calls: []RunCall{}}
+		output, kind := cases.StepAction(toolCalls, call.Response.Text)
+		act := &RunAct{Calls: []RunCall{}}
+		switch {
+		case kind == types.AnswerAction:
+			// An answer stays text, even when the text is JSON that happens
+			// to name a tool.
+			if output != nil {
+				act.Text = *output
+			}
+		case runAct(output) != nil:
+			act = runAct(output)
 		}
 		turn := TrajTurn{Act: *act, CostUSD: call.Response.CostUSD, LatencyMs: call.Response.LatencyMs}
 		if usage := call.Response.Usage; usage != nil {
@@ -338,8 +385,10 @@ func trajectoriesOf(calls []types.CapturedCall, effects map[string]bool, price P
 			total := *run.CostUSD + *turn.CostUSD
 			run.CostUSD = &total
 		}
-		run.Finished = len(act.Calls) == 0
 		run.Ending = endingOf(call, act)
+		// Finished is an answer: not a tool call, a reply cut off at the
+		// output limit, a refusal or nothing.
+		run.Finished = run.Ending == EndAnswer
 		for _, c := range act.Calls {
 			if len(effects) > 0 && !effects[toolOf(c)] {
 				continue
@@ -560,7 +609,14 @@ func BuildTrajectories(passes []ArmCalls, effectTools []string, price Price) *Tr
 		out.Arms = append(out.Arms, arm)
 		runs := baseline
 		if i > 0 {
-			runs, _, _, _ = trajectoriesOf(pass.Calls, effects, price)
+			// A pass is priced as the model it was asked to run on: the
+			// name sent to a provider may drop the creator the catalog
+			// prices by.
+			passPrice := price
+			if price != nil && arm.Model != "" {
+				passPrice = func(_ string, usage *types.Usage) *float64 { return price(arm.Model, usage) }
+			}
+			runs, _, _, _ = trajectoriesOf(pass.Calls, effects, passPrice)
 		}
 		summary := TrajSummary{Arm: arm}
 		var cost float64
@@ -578,7 +634,9 @@ func BuildTrajectories(passes []ArmCalls, effectTools []string, price Price) *Tr
 			if run.Extra == nil {
 				run.Extra = []string{}
 			}
-			run.Same = len(run.Missing) == 0 && len(run.Extra) == 0 && run.Finished == base.Finished
+			// Two runs that both stopped part way did not end in the same
+			// state: neither reached one.
+			run.Same = len(run.Missing) == 0 && len(run.Extra) == 0 && run.Finished && base.Finished
 			out.Tasks[at].Runs[arm.ID] = run
 			summary.Ran++
 			if run.Same {

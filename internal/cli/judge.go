@@ -286,8 +286,17 @@ func rewriteRun(path string, r *types.RunFile) error {
 // the same as the recording's, and stores the verdicts in the rerun.
 func (s *session) judgeRerun(ctx context.Context, t *report.Trajectories, key string) judged {
 	model := judge.DefaultModel
-	text, _ := s.v.str("judge-question")
+	text, asked := s.v.str("judge-question")
 	standard := judge.StandardFor(text, judge.Outcome)
+	if !asked && t.Judge != nil && t.Judge.Question != "" {
+		// No question given: judge on with the one the file was judged by,
+		// so a retry asks only for what is missing.
+		saved := t.Judge.Standard
+		if saved != judge.Strict.Name && saved != judge.Outcome.Name {
+			saved = t.Judge.Question
+		}
+		standard = judge.StandardFor(saved, judge.Outcome)
+	}
 	if t.Judge == nil || t.Judge.Question != standard.Question || t.Judge.Model != model {
 		// Verdicts on another question are not this one's.
 		report.ForgetAnswers(t)

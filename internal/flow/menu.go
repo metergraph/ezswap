@@ -147,7 +147,21 @@ func MenuFrame(m Menu, paint term.Paint, ascii bool) []string {
 			if ascii {
 				caret = "_"
 			}
-			lines = append(lines, "       "+term.CleanLine(it.Prompt)+" "+term.CleanLine(m.Value)+paint.Bold(caret))
+			// A value too long for the line, such as a command, goes
+			// under its prompt and wraps: none of it is cut off.
+			prompt, value := "       "+term.CleanLine(it.Prompt), term.CleanLine(m.Value)
+			if term.Width(prompt)+term.Width(value)+2 <= inner(w) {
+				lines = append(lines, prompt+" "+value+paint.Bold(caret))
+			} else {
+				lines = append(lines, prompt)
+				wrapped := term.Wrap(value, max(20, inner(w)-10))
+				for k, l := range wrapped {
+					if k == len(wrapped)-1 {
+						l += paint.Bold(caret)
+					}
+					lines = append(lines, "         "+l)
+				}
+			}
 		}
 	}
 	hint := "↑↓ move   enter choose   q quit"

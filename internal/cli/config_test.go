@@ -141,7 +141,7 @@ func TestRerunNeverRunsASettingsFileCommandUnconfirmed(t *testing.T) {
 	// A settings file can arrive with a cloned repository. Its command and
 	// its upstream (which receives the API key) are not run on --yes alone.
 	for _, text := range []string{
-		"models: a/b\ncommand: echo hello\n",
+		"models: openai/b\ncommand: echo hello\n",
 		"models: a/b\nupstream: https://example.com\n",
 	} {
 		dir := t.TempDir()
@@ -157,5 +157,71 @@ func TestRerunNeverRunsASettingsFileCommandUnconfirmed(t *testing.T) {
 		if !strings.Contains(out.stdout, "(from ") || !strings.Contains(out.stdout, "go to:") {
 			t.Errorf("%q: the source and the upstream were not shown:\n%s", text, out.stdout)
 		}
+	}
+}
+
+func TestRerunRefusesWhatItCannotHonour(t *testing.T) {
+	// A budget that capped nothing would be worse than none.
+	out := cli(t, []string{"rerun", "--models", "openai/b", "--budget", "0", "--yes", "--", "echo", "hello"}, inDir(t.TempDir()), nil)
+	if out.code != ExitUsage || !strings.Contains(out.stderr, "--budget is not for rerun") {
+		t.Errorf("--budget: %d %s", out.code, out.stderr)
+	}
+	// The same key in a settings file is for the other commands.
+	dir := t.TempDir()
+	writeConfig(t, dir, "budget: 2\nper-part: 12\n")
+	out = cli(t, []string{"rerun", "--models", "openai/b", "--", "echo", "hello"}, inDir(dir), nil)
+	if strings.Contains(out.stderr, "is not for rerun") {
+		t.Errorf("a settings-file budget was refused: %s", out.stderr)
+	}
+	// A provider's own API cannot serve another creator's model.
+	out = cli(t, []string{"rerun", "--models", "anthropic/claude", "--yes", "--", "echo", "hello"}, inDir(t.TempDir()), nil)
+	if out.code != ExitUsage || !strings.Contains(out.stderr, "api.openai.com does not serve anthropic/claude") {
+		t.Errorf("a foreign model: %d %s", out.code, out.stderr)
+	}
+	// A recording that cannot be read stops the rerun before a pass runs.
+	dir = t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "ezswap-out"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ezswap-out", "traces.jsonl"), []byte("{\"schema\": 7}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out = cli(t, []string{"rerun", "--models", "openai/b", "--yes", "--", "false"}, inDir(dir), nil)
+	if strings.Contains(out.stderr, "command failed") {
+		t.Errorf("the agent ran before the recording was read: %s", out.stderr)
+	}
+}
+
+func TestRerunShowsWhatItRunsOnStderrWithJSON(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, "models: openai/b\ncommand: echo hello\n")
+	out := cli(t, []string{"rerun", "--json"}, func(o *IO) {
+		o.Cwd, o.StdinTTY = dir, true
+		o.Confirm = func(string) (bool, error) { return false, nil }
+	}, nil)
+	for _, want := range []string{"This command runs each time:", "echo hello", "go to:", "https://api.openai.com"} {
+		if !strings.Contains(out.stderr, want) {
+			t.Errorf("with --json, stderr lacks %q:\n%s", want, out.stderr)
+		}
+	}
+}
+
+func TestUpstreamModelNamesAModelAsTheUpstreamDoes(t *testing.T) {
+	for _, c := range []struct{ upstream, model, want string }{
+		{"https://api.openai.com", "openai/gpt-5-mini", "gpt-5-mini"},
+		{"https://api.openai.com", "gpt-5-mini", "gpt-5-mini"},
+		{"https://api.anthropic.com", "anthropic/claude-haiku-5.5", "claude-haiku-5.5"},
+		{"https://gateway.example.com", "openai/gpt-5-mini", "openai/gpt-5-mini"},
+		{"http://127.0.0.1:4000", "anthropic/claude-haiku-5.5", "anthropic/claude-haiku-5.5"},
+	} {
+		if got, err := upstreamModel(c.upstream, c.model); err != nil || got != c.want {
+			t.Errorf("upstreamModel(%s, %s) = %q, %v", c.upstream, c.model, got, err)
+		}
+	}
+	if _, err := upstreamModel("https://api.anthropic.com", "openai/gpt-5-mini"); err == nil {
+		t.Error("a model the provider does not serve was accepted")
+	}
+	if got := shellCommand("echo a b"); len(got) != 3 || got[2] != "echo a b" {
+		t.Errorf("shellCommand: %q", got)
 	}
 }

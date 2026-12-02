@@ -228,5 +228,11 @@ would suggest for reducing cost.
   each model against the "again" row.
 - **Gemini** names the model in the request path, so the recorder cannot
   swap it.
+- **A provider's own API takes its own models.** With `--upstream
+  https://api.openai.com`, `openai/gpt-5-mini` is sent as `gpt-5-mini`, and a
+  model from another creator is refused. To compare across providers, send
+  the agent's calls through a gateway.
+- **No budget.** A rerun spends what your agent spends, and `--budget` is
+  refused rather than ignored.
 - **Tasks need a stable id.** Without `X-Ezswap-Trace`, two tasks that open
   with the same user message are one task.

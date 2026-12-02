@@ -47,6 +47,22 @@ Agents. Before this release `map` left out every call that offered tools.
   a result is opened too. In the terminal view, `c` opens the file in your
   editor and reads them again when you close it.
 
+- A rerun checks what it can before it spends. It refuses options it
+  cannot honour, `--budget` among them. It reads the recording first and
+  stops on one it cannot read. Against a provider's own API it sends the
+  model as that API names it (`gpt-5-mini` for `openai/gpt-5-mini`) and
+  refuses a model that API does not serve.
+- A task ends in the same state only when both runs ended with an answer:
+  a reply cut off at the output limit, a refusal or a run that stopped in
+  its tool loop does not count. A pass that did not run every recorded
+  task gets no sentence of agreement. An argument's JSON type is part of
+  an effect, so `"123"` and `123` differ.
+- A pass whose recorder failed is an error, not a short result. Stopping a
+  rerun stops the agent and whatever it started. Each pass has a folder of
+  its own. A settings-file command runs through `cmd` on Windows.
+- `ezswap judge rerun.json` keeps the question the file was judged by
+  unless you give another.
+
 ### Step replay in `map`
 
 - `map` replays agent steps. A call that offers tools, or whose
@@ -81,6 +97,9 @@ Agents. Before this release `map` left out every call that offered tools.
   a map is run straight after recording.
 - The bundled price catalog is metergraph-core's of 2026-11-27.1, with
   Bedrock geographic profiles and OpenAI embeddings priced.
+- A long value in the guided workflow's menu, such as the command that
+  runs your agent, wraps under its prompt and is no longer cut off. A file
+  that is a result, given where a trace file is asked for, is opened.
 - The guided workflow's screens and the map explorer keep a left margin
   and wrap sentences at 88 columns. Analyze lists an agent's steps under
   the agent, with what each compares, and leaves a part with too few cases

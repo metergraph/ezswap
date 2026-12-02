@@ -134,6 +134,13 @@ func rerunVerdicts(t *Trajectories) {
 			continue
 		}
 		differ := s.Ran - s.Same
+		// A pass that did not run every recorded task cannot be read as a
+		// whole: say how far it got, and give it no mark.
+		if s.Ran < len(t.Tasks) {
+			s.Kind = VerdictUnknown
+			s.Verdict = fmt.Sprintf("Ran %d of the %d recorded tasks, so it cannot be read as a whole. Of those %d, %d ended differently.", s.Ran, len(t.Tasks), s.Ran, differ)
+			continue
+		}
 		if s.Arm.Again {
 			s.Verdict = fmt.Sprintf("The same model, run again, ends %d of %d tasks differently. Read the others against that.", differ, s.Ran)
 			continue

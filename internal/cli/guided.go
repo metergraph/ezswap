@@ -185,6 +185,12 @@ func (s *session) guided() (outcome, error) {
 		return s.guidedRerun(strings.TrimSpace(chosen.Value), o)
 	case 2:
 		file = strings.TrimSpace(chosen.Value)
+		// A result given where a trace file is asked for is opened: it is
+		// what was meant.
+		if readRerunFile(file) != nil {
+			s.step = stepMap
+			return s.guidedOpen(file)
+		}
 	default:
 		s.step = stepMap
 		return s.guidedOpen(strings.TrimSpace(chosen.Value))

@@ -199,6 +199,11 @@ func Reduce(s State, key string) State {
 			if next := s.nextDiffering(0); next >= 0 {
 				s.Task = next
 			}
+		// A panel taller than the screen scrolls.
+		case "pagedown":
+			s.Scroll += max(1, s.Rows/2)
+		case "pageup":
+			s.Scroll = max(0, s.Scroll-max(1, s.Rows/2))
 		}
 	default:
 		switch key {
@@ -1018,6 +1023,7 @@ var helpText = []string{
 	"t           its tasks, starting on one that ended differently (or Enter)",
 	"Left, right step through tasks, n the next that ended differently",
 	"c           edit the settings file in your editor ($VISUAL, $EDITOR or vim)",
+	"PgUp, PgDn  scroll a screen that does not fit",
 	"Esc back, o opens the HTML page, q quits",
 }
 

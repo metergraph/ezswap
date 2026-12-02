@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -45,14 +47,73 @@ func slug(text string) string {
 // rerunPass is one run of the command through the recorder.
 type rerunPass struct {
 	arm report.TrajArm
-	// The model every call is sent to, or "" for the app's own.
-	model string
-	dir   string
+	// The model every call is sent to, as the upstream names it, or "" for
+	// the app's own; and that model as the user named it.
+	model, shown string
+	dir          string
+}
+
+// rerunRefuses is options of the replaying commands that a rerun has no use
+// for. It runs the agent: there is nothing to sample, price or cap.
+var rerunRefuses = []string{
+	"budget", "endpoint", "floor-endpoint", "api-key-env", "sample", "track", "temperature", "max-tokens",
+	"reasoning-effort", "monthly-calls", "labels", "allow-no-search", "allow-unpriced", "no-price-lookup",
+	"adapter", "concurrency", "per-part", "only", "name", "part-key", "ignore", "fresh", "map",
+}
+
+// shellCommand is one line of command as the platform's shell runs it.
+func shellCommand(line string) []string {
+	if runtime.GOOS == "windows" {
+		return []string{"cmd", "/C", line}
+	}
+	return []string{"sh", "-c", line}
+}
+
+// directProviders are upstreams that serve one creator's models under bare
+// names. A gateway takes the catalog's creator/model names as they are.
+var directProviders = map[string]string{
+	"api.openai.com":    "openai/",
+	"api.anthropic.com": "anthropic/",
+}
+
+// upstreamModel is a model as the upstream names it. A provider's own API
+// takes "gpt-5-mini", not "openai/gpt-5-mini", and cannot serve another
+// creator's model: that is refused here, before a pass is spent finding out.
+func upstreamModel(upstream, model string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(upstream))
+	if err != nil {
+		return model, nil
+	}
+	prefix, direct := directProviders[strings.ToLower(u.Hostname())]
+	if !direct {
+		return model, nil
+	}
+	creator, bare, named := strings.Cut(model, "/")
+	switch {
+	case !named:
+		return model, nil
+	case strings.EqualFold(creator+"/", prefix):
+		return bare, nil
+	}
+	return "", usagef(u.Hostname() + " does not serve " + model + ". Send the agent's calls through a gateway that does, with --upstream.")
 }
 
 func (s *session) rerun(command []string) (outcome, error) {
 	if err := s.rerunSettings(); err != nil {
 		return outcome{}, err
+	}
+	shell := false
+	// An option rerun cannot honour is refused, never ignored: a --budget
+	// that capped nothing would be worse than none. A settings file may
+	// hold these for the other commands.
+	for _, name := range rerunRefuses {
+		if s.given(name) && !s.configured(name) {
+			why := "is not for rerun."
+			if name == "budget" {
+				why = "is not for rerun: a rerun spends what your agent spends, and ezswap cannot cap it."
+			}
+			return outcome{}, usagef("--" + name + " " + why)
+		}
 	}
 	if len(command) > 0 {
 		// A command on the command line is the developer's own.
@@ -61,7 +122,7 @@ func (s *session) rerun(command []string) (outcome, error) {
 	if text, given := s.v.str("command"); len(command) == 0 && given && strings.TrimSpace(text) != "" {
 		// A command from the settings file, or typed into the guided
 		// workflow, is one line: the shell splits it.
-		command = []string{"sh", "-c", text}
+		command, shell = shellCommand(text), true
 	}
 	if len(command) == 0 {
 		return outcome{}, usagef("rerun needs the command that runs your agent, after --. For example: ezswap rerun --models openai/gpt-5-mini -- python agent.py")
@@ -84,8 +145,9 @@ func (s *session) rerun(command []string) (outcome, error) {
 	if !given {
 		out = "ezswap-out"
 	}
-	if out, err = filepath.Abs(out); err != nil {
-		return outcome{}, err
+	// Relative to the folder ezswap was run in.
+	if !filepath.IsAbs(out) {
+		out = filepath.Join(s.io.Cwd, out)
 	}
 	if err := record.Validate(record.Options{Upstream: upstream, Port: port}); err != nil {
 		return outcome{}, &cliError{ExitError, "rerun_failed", sentence(err.Error())}
@@ -93,6 +155,8 @@ func (s *session) rerun(command []string) (outcome, error) {
 	baseline, named := s.v.str("baseline")
 	if !named {
 		baseline = filepath.Join(out, "traces.jsonl")
+	} else if !filepath.IsAbs(baseline) {
+		baseline = filepath.Join(s.io.Cwd, baseline)
 	}
 	root := filepath.Join(out, "rerun")
 	var passes []rerunPass
@@ -111,10 +175,28 @@ func (s *session) rerun(command []string) (outcome, error) {
 	}
 	for i, model := range models {
 		short := model[strings.LastIndex(model, "/")+1:]
+		sent, err := upstreamModel(upstream, model)
+		if err != nil {
+			return outcome{}, err
+		}
+		// The arm's id is in the folder's name: two models can share a slug.
+		id := fmt.Sprintf("t%d", i+1)
 		passes = append(passes, rerunPass{
-			arm:   report.TrajArm{ID: fmt.Sprintf("t%d", i+1), Label: short, Model: model},
-			model: model, dir: filepath.Join(root, slug(model)),
+			arm:   report.TrajArm{ID: id, Label: short, Model: model},
+			model: sent, shown: model, dir: filepath.Join(root, id+"-"+slug(model)),
 		})
+	}
+	// C: a recording that cannot be read is found before anything is spent.
+	var recorded []types.CapturedCall
+	if haveBaseline {
+		calls, err := adapters.ReadTraces(baseline, adapters.ReadTracesOptions{})
+		if err != nil {
+			return outcome{}, &cliError{ExitError, "rerun_failed", "Could not read " + s.shownPath(baseline) + ": " + sentence(err.Error())}
+		}
+		if len(calls) == 0 {
+			return outcome{}, &cliError{ExitError, "rerun_failed", s.shownPath(baseline) + " holds no model call that could be read, so there is nothing to compare a rerun with."}
+		}
+		recorded = calls
 	}
 
 	judgeKey := ""
@@ -126,8 +208,8 @@ func (s *session) rerun(command []string) (outcome, error) {
 	}
 
 	shownCommand := strings.Join(command, " ")
-	if len(command) == 3 && command[0] == "sh" && command[1] == "-c" {
-		shownCommand = command[2]
+	if shell {
+		shownCommand = command[len(command)-1]
 	}
 	source := func(name string) string {
 		if file := s.fromSettings[name]; file != "" {
@@ -135,22 +217,28 @@ func (s *session) rerun(command []string) (outcome, error) {
 		}
 		return ""
 	}
-	s.say(fmt.Sprintf("Run the agent %s, through the recorder:", plural(len(passes), "more time")))
+	// What is about to run is always shown before the question. With --json,
+	// stdout is for the result, so it goes to stderr.
+	tell := s.say
+	if s.asJSON {
+		tell = func(text string) { fmt.Fprintln(s.io.Stderr, text) }
+	}
+	tell(fmt.Sprintf("Run the agent %s, through the recorder:", plural(len(passes), "more time")))
 	for _, p := range passes {
-		name := term.CleanLine(p.model)
+		name := term.CleanLine(p.shown)
 		if name == "" {
 			name = "its own model"
 		}
-		s.say("  " + name)
+		tell("  " + name)
 	}
-	s.say("")
-	s.say("This command runs each time:" + source("command"))
-	s.say("  " + term.CleanLine(shownCommand))
+	tell("")
+	tell("This command runs each time:" + source("command"))
+	tell("  " + term.CleanLine(shownCommand))
 	// The upstream receives the agent's API key: always say where that is.
-	s.say("Its model calls, with their API key, go to:" + source("upstream"))
-	s.say("  " + term.CleanLine(upstreamHost(upstream)))
-	s.say("")
-	s.say("Each pass spends what your agent spends, and its tools run for real.")
+	tell("Its model calls, with their API key, go to:" + source("upstream"))
+	tell("  " + term.CleanLine(upstreamHost(upstream)))
+	tell("")
+	tell("Each pass spends what your agent spends, and its tools run for real.")
 	// A command or an upstream that came from a settings file was not typed
 	// by the person running this: --yes does not stand in for reading it.
 	fromFile := len(s.fromSettings) > 0
@@ -182,12 +270,7 @@ func (s *session) rerun(command []string) (outcome, error) {
 	}
 	// How many calls a pass is expected to make, for its progress bar: the
 	// recording's count, or the first pass's when there is no recording.
-	expect := 0
-	if haveBaseline {
-		if calls, err := adapters.ReadTraces(baseline, adapters.ReadTracesOptions{}); err == nil {
-			expect = len(calls)
-		}
-	}
+	expect := len(recorded)
 	for _, p := range passes {
 		made, err := s.rerunPassOnce(ctx, p, command, upstream, port, expect)
 		if err != nil {
@@ -214,11 +297,7 @@ func (s *session) rerun(command []string) (outcome, error) {
 	}
 	var all []report.ArmCalls
 	if haveBaseline {
-		calls, err := read(baseline)
-		if err != nil {
-			return outcome{}, err
-		}
-		all = append(all, report.ArmCalls{Arm: report.TrajArm{ID: "recorded", Label: "recorded"}, Calls: calls})
+		all = append(all, report.ArmCalls{Arm: report.TrajArm{ID: "recorded", Label: "recorded"}, Calls: recorded})
 	}
 	for _, p := range passes {
 		calls, err := read(filepath.Join(p.dir, "traces.jsonl"))
@@ -397,7 +476,7 @@ func (s *session) thresholds(t *report.Trajectories) (string, error) {
 // On a terminal it draws the pass as it goes: a bar that fills as the calls
 // come in, against the expect calls a pass should make (0: not known).
 func (s *session) rerunPassOnce(ctx context.Context, p rerunPass, command []string, upstream string, port int, expect int) (int, error) {
-	name := p.model
+	name := p.shown
 	if name == "" {
 		name = "the agent's own model"
 	}
@@ -467,9 +546,13 @@ func (s *session) rerunPassOnce(ctx context.Context, p rerunPass, command []stri
 	cmd.Env = append(os.Environ(), "EZSWAP_MODEL="+p.model, "EZSWAP_BASE_URL=http://"+address+"/v1")
 	var output bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &output, &output
+	// A stop reaches the agent and whatever it started, and does not wait
+	// for a survivor to close the output it inherited.
+	ownProcessGroup(cmd)
+	cmd.WaitDelay = 5 * time.Second
 	runErr := cmd.Run()
 	stop()
-	<-done
+	recordErr := <-done
 	<-drawn
 	if runErr != nil {
 		tail := strings.Split(strings.TrimSpace(output.String()), "\n")
@@ -477,6 +560,11 @@ func (s *session) rerunPassOnce(ctx context.Context, p rerunPass, command []stri
 			tail = tail[len(tail)-6:]
 		}
 		return 0, &cliError{ExitError, "rerun_failed", "The agent's command failed on " + name + ": " + sentence(runErr.Error()) + "\n" + strings.Join(tail, "\n")}
+	}
+	// A recorder that failed, say on a full disk, leaves a recording that
+	// stops part way: the pass is not one to compare.
+	if recordErr != nil && !errors.Is(recordErr, context.Canceled) {
+		return 0, &cliError{ExitError, "rerun_failed", "The recorder failed on " + name + ": " + sentence(recordErr.Error())}
 	}
 	s.say(line(true))
 	return int(calls.Load()), nil
