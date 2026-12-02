@@ -403,6 +403,7 @@ lists every boundary ezswap keeps.
 - [Rerun](https://github.com/metergraph/ezswap/blob/main/docs/rerun.md): running an agent again on other models, end states, and its limits.
 - [Recording](https://github.com/metergraph/ezswap/blob/main/docs/record.md): the local proxy, SDK settings, what is written and its limits.
 - [Command line](https://github.com/metergraph/ezswap/blob/main/docs/cli.md): commands, options, endpoints, spend and exit codes.
+- [Agent skill](https://github.com/metergraph/ezswap/blob/main/skills/ezswap/SKILL.md): instructions for a coding agent. Copy `skills/ezswap` into your agent's skills folder (for Claude Code, `.claude/skills/` in a project or `~/.claude/skills/`) and ask it how to use ezswap, or to run it for you.
 - [Trace formats](https://github.com/metergraph/ezswap/blob/main/docs/trace-format.md): what each input format must carry, and how parts are named.
 - [The noise floor](https://github.com/metergraph/ezswap/blob/main/docs/noise-floor.md): what it measures in the whole-file report and how to read it.
 
