@@ -176,8 +176,8 @@ func (s *session) rerun(command []string) (outcome, error) {
 		ctx, stop = signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 	}
-	closeShare, closeGiven, err := s.closePercent()
-	if err != nil {
+	// Read the thresholds before anything is spent: a bad one stops here.
+	if _, err := s.thresholds(&report.Trajectories{}); err != nil {
 		return outcome{}, err
 	}
 	// How many calls a pass is expected to make, for its progress bar: the
@@ -250,9 +250,8 @@ func (s *session) rerun(command []string) (outcome, error) {
 		now = s.io.Now
 	}
 	t.CreatedAt, t.Tool = now().UTC().Format(time.RFC3339), "ezswap "+Version
-	if closeGiven {
-		t.ClosePercent = &closeShare
-		report.Derive(t)
+	if _, err := s.thresholds(t); err != nil {
+		return outcome{}, err
 	}
 	if judgeKey != "" {
 		s.judgeRerun(ctx, t, judgeKey)
@@ -288,7 +287,27 @@ func (s *session) exploreRerun(t *report.Trajectories, htmlPath string) (int, er
 	if rows <= 0 {
 		rows = 30
 	}
-	_, err := rerunview.Run(context.Background(), &rerunview.Data{Rerun: t, HTMLPath: htmlPath, ASCII: d.ascii, Step: s.step}, rerunview.RunOptions{
+	data := &rerunview.Data{Rerun: t, HTMLPath: htmlPath, ASCII: d.ascii, Step: s.step}
+	// c edits the settings file. The share counted as close is read again
+	// afterwards, so its marks and sentences change in place.
+	if !s.v.bool("no-config") {
+		data.ConfigPath = filepath.Join(s.io.Cwd, ConfigFile)
+		if path, named := s.v.str("config"); named {
+			data.ConfigPath = path
+		}
+		data.Reload = func() string {
+			shown := s.shownPath(data.ConfigPath)
+			set, err := s.thresholds(t)
+			switch {
+			case err != nil:
+				return shown + ": a threshold is not a percentage from 0 to 100. Nothing changed."
+			case set == "":
+				return "Read " + shown + ". It sets no threshold."
+			}
+			return "Read " + shown + ": " + set + ". Other settings apply next rerun."
+		}
+	}
+	_, err := rerunview.Run(context.Background(), data, rerunview.RunOptions{
 		Input: s.io.Stdin, Output: s.io.Stdout, Env: s.environ(), Profile: d.profile,
 		Columns: columns, Rows: rows, Signals: true,
 	})
@@ -328,24 +347,50 @@ func upstreamHost(upstream string) string {
 	return u.Scheme + "://" + u.Host
 }
 
-// closePercent is --close-percent: from the command line, or from the
-// rerun settings of the settings file in this folder.
-func (s *session) closePercent() (float64, bool, error) {
-	text, given := s.v.str("close-percent")
+// percentSetting is a percentage option such as --close-percent: from the
+// command line, or from the rerun settings of the settings file here.
+func (s *session) percentSetting(name string) (float64, bool, error) {
+	text, given := s.v.str(name)
 	if !given {
 		peek := s.quiet(s.v.clone())
 		peek.io.Cwd = s.io.Cwd
 		_, _, _ = peek.applyConfig("rerun")
-		text, given = peek.v.str("close-percent")
+		text, given = peek.v.str(name)
 	}
 	if !given {
 		return 0, false, nil
 	}
 	n, err := strconv.ParseFloat(strings.TrimSuffix(strings.TrimSpace(text), "%"), 64)
 	if err != nil || n < 0 || n > 100 {
-		return 0, false, usagef("--close-percent is a percentage of tasks from 0 to 100, such as 25.")
+		return 0, false, usagef("--" + name + " is a percentage from 0 to 100, such as 25.")
 	}
 	return n, true, nil
+}
+
+// thresholds reads --close-percent and --min-saving-percent into a rerun
+// and works its verdicts out again. It returns what it set, for a message.
+func (s *session) thresholds(t *report.Trajectories) (string, error) {
+	closeShare, closeGiven, err := s.percentSetting("close-percent")
+	if err != nil {
+		return "", err
+	}
+	saving, savingGiven, err := s.percentSetting("min-saving-percent")
+	if err != nil {
+		return "", err
+	}
+	var set []string
+	if closeGiven {
+		t.ClosePercent = &closeShare
+		set = append(set, "close-percent "+strconv.FormatFloat(closeShare, 'f', -1, 64))
+	}
+	if savingGiven {
+		t.MinSavingPercent = &saving
+		set = append(set, "min-saving-percent "+strconv.FormatFloat(saving, 'f', -1, 64))
+	}
+	if len(set) > 0 {
+		report.Derive(t)
+	}
+	return strings.Join(set, ", "), nil
 }
 
 // rerunPassOnce starts the recorder, runs the command once and stops it.
@@ -519,11 +564,8 @@ func readRerunFile(path string) *report.Trajectories {
 func (s *session) reportRerun(t *report.Trajectories, file string) (outcome, error) {
 	// The share counted as close is read when the result is opened, so the
 	// settings file can change it without another rerun.
-	if n, given, err := s.closePercent(); err != nil {
+	if _, err := s.thresholds(t); err != nil {
 		return outcome{}, err
-	} else if given {
-		t.ClosePercent = &n
-		report.Derive(t)
 	}
 	htmlPath := ""
 	if !s.interactive() || s.asJSON {

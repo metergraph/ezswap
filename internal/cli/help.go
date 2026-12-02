@@ -84,6 +84,9 @@ The map (map, estimate --map)
                            differently than a second run of the recorded
                            model is still called close when that is at most
                            N percent of its tasks. Default 25; 0 for never.
+  --min-saving-percent N   rerun, report: the least a model must save per
+                           task, against the recording's cost, to sit in
+                           the chart's target box. Default 50.
   Names are kept in ezswap-parts.json beside the trace file. Edit a name
   there to rename a part; give two parts one name to merge them.
 

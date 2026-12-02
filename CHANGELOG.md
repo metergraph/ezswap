@@ -16,8 +16,13 @@ may change the command line or the `run.json` format.
 - The rerun page's sections are named Path, Performance, End state and
   Task replayer. Performance is one chart and one table. End state leads
   with the tasks that ended in the recording's state.
-- In the terminal, the second panel is Performance: every model as a
-  point, tasks that ended in the same state against cost per task, above
+- The Performance chart puts every model at the share of tasks that ended
+  in the same state against the share of the recording's cost it saves,
+  so the top right is best, with a box for the target: at least
+  `--min-saving-percent` saved (`min-saving-percent:` in `ezswap.yaml`,
+  default 50) and at least 100 minus `close-percent` of tasks the same.
+  Each point has its verdict's colour.
+- In the terminal, the second panel is Performance, with that chart above
   the table. One task is a table: a column per turn with its tools, turns
   that called other tools than the recording in colour, and each pass's
   turns, tokens, cost and time on its row.
@@ -34,7 +39,9 @@ may change the command line or the `run.json` format.
 - `skills/ezswap` is an agent skill: copy it into a coding agent's skills
   folder and the agent can explain ezswap and run it, asking before any
   step that spends money or runs your agent's tools.
-- In the rerun's terminal view, `t` opens the tasks. Enter still does.
+- In the rerun's terminal view, `t` opens the tasks (Enter still does),
+  and `c` opens `ezswap.yaml` in your editor and reads `close-percent`
+  and `min-saving-percent` again when you close it.
 - `rerun` draws each pass as it runs, a bar that fills as the calls come
   in, and the comparison of final answers the same way.
 - `rerun --judge` and `ezswap judge <rerun.json>` ask the judge whether

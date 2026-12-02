@@ -80,8 +80,11 @@ On the page the lines are drawn a turn at a time, for every model at once
 and for the chosen model at full size. **Replay** draws them again.
 
 **Performance.** A chart puts every pass at the share of tasks that ended
-in the same state, against cost per task, with cheaper to the right: the
-top right is the place to be. Below it, one table of turns, tokens, cost
+in the same state, against the share of the recording's cost it saves per
+task. Saving grows to the right, so the top right is the place to be, and
+each point has its verdict's colour. A dashed box marks the target: at
+least `min-saving-percent` saved (default 50), and at least 100 minus
+`close-percent` of tasks ended the same (75 by default). Below it, one table of turns, tokens, cost
 and time for one task, each against the recording. Turns, tokens and cost
 are means. Time is the median, with the 95th percentile beside it. Then on
 how many tasks the model took more turns than the recording, and fewer.
@@ -139,7 +142,7 @@ On a terminal, `rerun` ends in an interactive view, and
   are still on the recorded path after each turn, then how many ended in
   the same state, and draws a turn at a time; `r` draws it again. The
   performance panel puts every pass on a chart, tasks that ended in the
-  same state against cost per task with cheaper to the right, above the
+  same state against cost saved per task, with the target box, above the
   table of turns, tokens, cost and time. A short screen shows the table
   alone. Up and down choose a pass, and the lines below say what it did
   against the recording.
@@ -152,6 +155,11 @@ On a terminal, `rerun` ends in an interactive view, and
   through tasks, `n` goes to the next that ended differently, `o` opens
   the page.
 
+- **The settings file.** `c` opens `ezswap.yaml` in your editor
+  (`$VISUAL`, then `$EDITOR`, then `vim`). When you close it, the view
+  reads `close-percent` and `min-saving-percent` again and changes its
+  marks, sentences and chart in place. Other settings apply to the next rerun.
+
 Without a terminal, both print the table. `report --html FILE` writes the
 page.
 
@@ -159,7 +167,8 @@ page.
 
 `rerun` reads `ezswap.yaml` for `models`, `effects`, `upstream`, `port`,
 `out`, `baseline`, `no-noise-floor`, `judge`, `judge-question`,
-`close-percent` and `command`, the line that runs your agent:
+`close-percent`, `min-saving-percent` and `command`, the line that runs
+your agent:
 
 ```yaml
 models: [anthropic/claude-haiku-5.5, openai/gpt-5.4-nano]
@@ -167,6 +176,7 @@ effects: [page_security, issue_refund, escalate]
 upstream: https://api.openai.com
 command: python agent.py
 close-percent: 25
+min-saving-percent: 50
 ```
 
 With that file, `ezswap rerun` needs no arguments.
@@ -188,6 +198,11 @@ read when a result is opened as well as when it is made, so changing it in
 the settings file changes what `ezswap report rerun.json` shows, without
 another rerun. "Close" is a threshold you chose, not a finding: it says how
 many tasks differ, never that the difference is acceptable.
+
+`--min-saving-percent N` (`min-saving-percent:`) is the least a model must
+save per task, against the recording's cost, to sit in the chart's target
+box. It moves the box and nothing else: it does not change a sentence or a
+mark. It is read when a result is opened, like `close-percent`.
 
 A settings file can come with a repository you cloned, so `rerun` treats
 its `command` and `upstream` with care. It always shows the command it will

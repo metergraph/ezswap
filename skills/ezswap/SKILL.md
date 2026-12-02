@@ -146,11 +146,15 @@ effects: [issue_refund, escalate]
 judge: true
 judge-question: outcome
 close-percent: 25
+min-saving-percent: 50
 ```
 
 `judge-question` is `strict`, `outcome`, or a sentence of your own.
-`close-percent` is read when a result is opened, so changing it and
-running `report` again changes the sentences without another rerun.
+`close-percent` and `min-saving-percent` are read when a result is opened,
+so changing one and running `report` again changes the result without
+another rerun. `min-saving-percent` only moves the target box on the
+Performance chart: at least that share of cost saved, and at least 100
+minus `close-percent` of tasks ended the same.
 
 ## Limits to say out loud
 

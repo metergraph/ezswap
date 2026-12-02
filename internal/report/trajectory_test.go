@@ -2,6 +2,7 @@ package report
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 
@@ -156,5 +157,23 @@ func TestRerunVerdictCloseUsesTheSetShare(t *testing.T) {
 	}
 	if got := kind(&none); got != VerdictDiffers {
 		t.Errorf("at 0%%, nothing is close: %q", got)
+	}
+}
+
+func TestTargetAndSaved(t *testing.T) {
+	cost := func(v float64) *float64 { return &v }
+	tr := &Trajectories{Summary: []TrajSummary{{Arm: TrajArm{Baseline: true}, CostUSD: cost(0.01)}, {CostUSD: cost(0.002)}, {}}}
+	if saving, same := tr.Target(); saving != 50 || same != 75 {
+		t.Errorf("default target: %v, %v", saving, same)
+	}
+	tr.MinSavingPercent, tr.ClosePercent = cost(80), cost(10)
+	if saving, same := tr.Target(); saving != 80 || same != 90 {
+		t.Errorf("set target: %v, %v", saving, same)
+	}
+	if saved, ok := tr.Saved(tr.Summary[1]); !ok || math.Abs(saved-80) > 1e-9 {
+		t.Errorf("saved: %v, %v", saved, ok)
+	}
+	if _, ok := tr.Saved(tr.Summary[2]); ok {
+		t.Error("a pass with no cost has no saving")
 	}
 }

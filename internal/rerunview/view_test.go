@@ -96,7 +96,7 @@ func TestPassesThenOneTasksPaths(t *testing.T) {
 		t.Error("r does not start the reveal again")
 	}
 	text = frame(press(s, "2"))
-	for _, want := range []string{"Where does each model land?", "SAME END STATE", "100% ┤", "● small", "cost per task", "top right is best",
+	for _, want := range []string{"Where does each model land?", "SAME END STATE", "100% ┤", "● small", "cost saved per task", "top right is best", "The box: at least 50% saved, and at least 75% of tasks ended the same.", "┊",
 		"What does a task take?", "TURNS", "P95", "2.5", "$0.0002", "cost −90%", "more turns on 1 of 2"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the performance panel lacks %q:\n%s", want, text)
@@ -181,5 +181,28 @@ func TestTOpensTheTasks(t *testing.T) {
 	}
 	if !strings.Contains(frame(s), "t tasks") {
 		t.Error("the footer does not name the key")
+	}
+}
+
+func TestCEditsTheSettingsFile(t *testing.T) {
+	d := data()
+	s := NewState(d, 120, 34)
+	if press(s, "c").EditConfig || strings.Contains(frame(s), "c config") {
+		t.Error("with no settings file, c does nothing and is not offered")
+	}
+	d.ConfigPath = "ezswap.yaml"
+	if !press(s, "c").EditConfig || !strings.Contains(frame(s), "c config") {
+		t.Error("c does not ask for the editor")
+	}
+	// What the reload read is shown until the next key.
+	d.Reload = func() string { return "Read ezswap.yaml again: close-percent 30." }
+	m := Model{State: s, Paint: term.PlainPaint()}
+	next, _ := m.Update(editedMsg{})
+	m = next.(Model)
+	if !strings.Contains(m.Frame(), "close-percent 30") {
+		t.Errorf("the notice is not shown:\n%s", m.Frame())
+	}
+	if strings.Contains(frame(press(m.State, "down")), "close-percent 30") {
+		t.Error("the notice outlives the next key")
 	}
 }

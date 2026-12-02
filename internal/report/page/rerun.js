@@ -155,34 +155,45 @@ function ezswapRerun(app, D) {
   // ---- Performance: where each model lands, then what a task takes.
   var p2 = panel("Performance"), land = el("div", "rr-land"), perf = el("div", "rr-perf"), turnsNote = el("p", "rr-note");
   p2.appendChild(land); p2.appendChild(perf); p2.appendChild(turnsNote);
-  // Every pass as a point: tasks that ended in the same state against cost
-  // per task. Cheaper is to the right, so the top right is the place to be.
+  // Every pass as a point: tasks that ended in the same state against the
+  // share of the recording's cost it saves. Saving grows to the right, so
+  // the top right is the place to be, and a box marks the target: at least
+  // the set saving, and at least the share of tasks that counts as close.
+  // A point has its verdict's colour.
   function drawLand() {
     land.textContent = "";
-    var pts = D.summary.filter(function (s) { return s.costUsd != null && s.ran; });
+    if (!base || !(base.costUsd > 0)) return;
+    var pts = D.summary.filter(function (s) { return s.costUsd != null && s.ran; }).map(function (s) {
+      return { s: s, saved: 100 * (1 - s.costUsd / base.costUsd), share: 100 * s.same / s.ran };
+    });
     if (pts.length < 2) return;
-    var most = Math.max.apply(null, pts.map(function (s) { return s.costUsd; })) || 1;
-    var least = Math.min.apply(null, pts.map(function (s) { return 100 * s.same / s.ran; }));
+    var least = Math.min.apply(null, pts.map(function (p) { return p.share; }));
     var low = Math.max(0, Math.floor((least - 5) / 10) * 10);
-    var W = 1100, H = 270, L = 52, R = 190, T = 36, B = 34, w = W - L - R, h = H - T - B;
+    var floor = Math.floor(Math.min(0, Math.min.apply(null, pts.map(function (p) { return p.saved; }))) / 10) * 10;
+    var saving = D.minSavingPercent == null ? 50 : D.minSavingPercent, same = 100 - (D.closePercent == null ? 25 : D.closePercent);
+    var W = 1100, H = 280, L = 52, R = 215, T = 36, B = 40, w = W - L - R, h = H - T - B;
+    function X(saved) { return L + w * (Math.min(saved, 100) - floor) / (100 - floor); }
+    function Y(share) { return T + h * (100 - Math.max(share, low)) / (100 - low); }
     var g = svg("svg", { viewBox: "0 0 " + W + " " + H, width: "100%", role: "img" });
-    svg("title", {}, g).textContent = "Tasks that ended in the same state, against cost per task";
+    svg("title", {}, g).textContent = "Tasks that ended in the same state, against the cost saved per task";
     function t(x, y, str, cls, anchor) { var n = svg("text", { x: x, y: y, "class": cls || "rr-axis", "text-anchor": anchor || "start" }, g); n.textContent = str; return n; }
     [100, (100 + low) / 2, low].forEach(function (pct) {
-      var y = T + h * (100 - pct) / (100 - low);
-      svg("line", { x1: L, x2: L + w, y1: y, y2: y, "class": "rr-grid" }, g);
-      t(L - 10, y + 4, Math.round(pct) + "%", "", "end");
+      svg("line", { x1: L, x2: L + w, y1: Y(pct), y2: Y(pct), "class": "rr-grid" }, g);
+      t(L - 10, Y(pct) + 4, Math.round(pct) + "%", "", "end");
     });
-    t(L, 13, "tasks that ended in the same state");
-    t(L, H - 8, usd(most)); t(L + w, H - 8, "$0", "", "end"); t(L + w / 2, H - 8, "cost per task, cheaper to the right", "", "middle");
+    svg("rect", { x: X(saving), y: T, width: L + w - X(saving), height: Y(same) - T, "class": "rr-target" }, g);
+    t(X(saving) + 8, Y(same) - 8, "at least " + saving + "% saved, " + same + "% of tasks the same", "rr-targetname");
+    t(L, 13, "tasks that ended in the same state, against cost saved per task");
+    t(L, H - 8, floor + "% saved"); t(L + w, H - 8, "100% saved", "", "end");
+    if (X(saving) - L > 90 && L + w - X(saving) > 110) t(X(saving), H - 8, saving + "%", "", "middle");
     var placed = [];
-    pts.map(function (s) { return { s: s, x: L + w * (most - s.costUsd) / most, y: T + h * (100 - 100 * s.same / s.ran) / (100 - low) }; })
+    pts.map(function (p) { return { s: p.s, x: X(p.saved), y: Y(p.share) }; })
       .sort(function (a, b) { return a.y - b.y; })
       .forEach(function (p) {
         var sel = p.s.arm.id === chosen, quiet = p.s.arm.baseline || p.s.arm.again, ly = p.y + 4;
         placed.forEach(function (q) { if (Math.abs(q.x - p.x) < 190 && ly - q.ly < 16) ly = q.ly + 16; });
         placed.push({ x: p.x, ly: ly });
-        var dot = svg("circle", { cx: p.x, cy: p.y, r: sel ? 7 : 5, "class": "rr-dot" + (sel ? " rr-sel" : quiet ? " rr-ref" : "") }, g);
+        var dot = svg("circle", { cx: p.x, cy: p.y, r: sel ? 7 : 5, "class": "rr-dot" + (sel ? " rr-sel" : "") + (quiet ? " rr-ref" : " rr-k-" + (p.s.kind || "none")) }, g);
         var label = t(p.x + 12, ly, name(p.s.arm), "rr-dotname" + (sel ? " rr-sel" : quiet ? " rr-ref" : ""));
         if (!p.s.arm.baseline) [dot, label].forEach(function (n) { n.style.cursor = "pointer"; n.addEventListener("click", function () { chosen = p.s.arm.id; draw(); }); });
       });

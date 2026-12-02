@@ -43,7 +43,11 @@
 /* Performance: where each model lands, then one table of what a task takes. */
 .rr-land { margin: 0 0 26px; }
 .rr-grid { stroke: var(--line); stroke-width: 1; }
-.rr-dot { fill: color-mix(in srgb, var(--rr-ink) 55%, transparent); } .rr-dot.rr-ref { fill: var(--faint); } .rr-dot.rr-sel { fill: var(--rr-same); }
+.rr-target { fill: color-mix(in srgb, var(--rr-same) 9%, transparent); stroke: var(--rr-same); stroke-width: 1; stroke-dasharray: 4 4; }
+.rr-targetname { font-size: 12px; fill: var(--rr-same); }
+.rr-dot { fill: color-mix(in srgb, var(--rr-ink) 55%, transparent); } .rr-dot.rr-ref { fill: var(--faint); }
+.rr-dot.rr-k-switch { fill: var(--rr-same); } .rr-dot.rr-k-close { fill: var(--rr-close); } .rr-dot.rr-k-differs { fill: var(--rr-off); }
+.rr-dot.rr-sel { stroke: var(--rr-ink); stroke-width: 2; }
 .rr-dotname { font-size: 13px; fill: var(--text); } .rr-dotname.rr-ref { fill: var(--muted); } .rr-dotname.rr-sel { font-weight: 650; }
 .rr-perf { display: grid; grid-template-columns: max-content repeat(4, minmax(90px, 1fr)) max-content; gap: 0 28px; align-items: center; }
 .rr-pname { padding: 10px 0; font-size: 14px; white-space: nowrap; } .rr-pname.rr-sel { font-weight: 600; } .rr-pname.rr-ref { color: var(--muted); }

@@ -8,7 +8,9 @@ import (
 	"context"
 	"io"
 	"os"
+	"os/exec"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -46,6 +48,22 @@ func NewModel(d *Data, paint term.Paint, columns, rows int) Model {
 	return Model{State: NewState(d, columns, rows), Paint: paint, ASCII: d.ASCII}
 }
 
+// editedMsg: the editor opened on the settings file has closed.
+type editedMsg struct{ err error }
+
+// editor is the command that edits a file: $VISUAL, $EDITOR, or vim.
+func editor(path string) *exec.Cmd {
+	for _, name := range []string{"VISUAL", "EDITOR"} {
+		if parts := strings.Fields(os.Getenv(name)); len(parts) > 0 {
+			return exec.Command(parts[0], append(parts[1:], path)...)
+		}
+	}
+	if _, err := exec.LookPath("vim"); err != nil {
+		return exec.Command("vi", path)
+	}
+	return exec.Command("vim", path)
+}
+
 // revealMsg draws the next turn of the path panel.
 type revealMsg struct{}
 
@@ -71,6 +89,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, reveal()
 		}
 		m.revealing = false
+	case editedMsg:
+		switch {
+		case msg.err != nil:
+			m.State.Notice = "The editor did not run: " + term.CleanLine(msg.err.Error())
+		case m.State.Data.Reload != nil:
+			m.State.Notice = term.CleanLine(m.State.Data.Reload())
+		}
+		m.State.Task = min(m.State.Task, max(0, len(m.State.Data.Rerun.Tasks)-1))
 	case explore.SignalMsg:
 		m.Reason = msg.Name
 		return m, tea.Quit
@@ -85,6 +111,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.State.Shown == 0 && !m.revealing {
 			m.revealing = true
 			return m, reveal()
+		}
+		if m.State.EditConfig {
+			m.State.EditConfig = false
+			return m, tea.ExecProcess(editor(m.State.Data.ConfigPath), func(err error) tea.Msg { return editedMsg{err} })
 		}
 		if m.State.OpenPage {
 			m.State.OpenPage = false

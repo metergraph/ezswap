@@ -159,6 +159,10 @@ type Trajectories struct {
 	// recorded model does is still "close" when that is at most this
 	// percentage of its tasks. Nil: DefaultClosePercent. 0: never close.
 	ClosePercent *float64 `json:"closePercent,omitempty"`
+	// The least a pass must save per task, as a percentage of the
+	// recording's cost, to count as worth a look on the chart. Nil:
+	// DefaultMinSavingPercent.
+	MinSavingPercent *float64 `json:"minSavingPercent,omitempty"`
 	// The judge that compared the final answers, and what it was asked.
 	Judge   *AnswerJudge  `json:"judge,omitempty"`
 	Arms    []TrajArm     `json:"arms"`
@@ -169,6 +173,34 @@ type Trajectories struct {
 // DefaultClosePercent is the share of tasks a pass may end differently and
 // still be called close.
 const DefaultClosePercent = 25.0
+
+// DefaultMinSavingPercent is the least saving that counts as worth a look.
+const DefaultMinSavingPercent = 50.0
+
+// Target is the corner of the chart a model is worth a look in: at least
+// saving percent of the recording's cost saved, and at least same percent
+// of tasks ended in the recording's state.
+func (t *Trajectories) Target() (saving, same float64) {
+	saving, closeShare := DefaultMinSavingPercent, DefaultClosePercent
+	if t.MinSavingPercent != nil {
+		saving = *t.MinSavingPercent
+	}
+	if t.ClosePercent != nil {
+		closeShare = *t.ClosePercent
+	}
+	return saving, 100 - closeShare
+}
+
+// Saved is the share of the recording's cost per task a pass saves, as a
+// percentage, and whether both costs are known.
+func (t *Trajectories) Saved(s TrajSummary) (float64, bool) {
+	for _, base := range t.Summary {
+		if base.Arm.Baseline && base.CostUSD != nil && *base.CostUSD > 0 && s.CostUSD != nil {
+			return 100 * (1 - *s.CostUSD / *base.CostUSD), true
+		}
+	}
+	return 0, false
+}
 
 // AnswerJudge is the judge of a rerun's final answers.
 type AnswerJudge struct {

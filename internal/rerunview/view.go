@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/metergraph/ezswap/internal/report"
@@ -46,6 +47,11 @@ type Data struct {
 	ASCII    bool
 	// The guided workflow's step, shown after the title, or "".
 	Step string
+	// The settings file c opens in an editor, or "" for no such key.
+	ConfigPath string
+	// Reload reads the settings again after an edit, changes Rerun to match
+	// and returns a line saying what it read. Nil: nothing is read again.
+	Reload func() string
 }
 
 // State is everything on screen. Reduce returns a new one.
@@ -63,8 +69,12 @@ type State struct {
 	Help       bool
 	Quit       bool
 	OpenPage   bool
-	Columns    int
-	Rows       int
+	// c was pressed: the program opens the settings file in an editor.
+	EditConfig bool
+	// A line about the last edit of the settings file, until the next key.
+	Notice  string
+	Columns int
+	Rows    int
 }
 
 // NewState opens on the passes, the first model chosen.
@@ -118,6 +128,9 @@ func (s State) nextDiffering(from int) int {
 // Reduce is the state after a key.
 func Reduce(s State, key string) State {
 	arms, tasks := len(s.Data.Rerun.Arms), len(s.Data.Rerun.Tasks)
+	if key != "tick" {
+		s.Notice = ""
+	}
 	if s.Help {
 		if key == "?" || key == "escape" || key == "q" || key == "enter" {
 			s.Help = false
@@ -136,6 +149,9 @@ func Reduce(s State, key string) State {
 		return s
 	case "o":
 		s.OpenPage = s.Data.HTMLPath != ""
+		return s
+	case "c":
+		s.EditConfig = s.Data.ConfigPath != ""
 		return s
 	case "tick":
 		s.Shown = min(s.Shown+1, pathTurns(s.Data.Rerun)+1)
@@ -522,32 +538,49 @@ func passesLines(s State, c ctx) []string {
 }
 
 // costChart is every pass as a point: how many tasks ended in the
-// recording's state, against what a task cost. Cheaper is to the right, so
-// the best place to be is the top right. Nil when the screen is too small
-// or no pass has a cost.
+// recording's state, against the share of the recording's cost it saves.
+// Saving grows to the right, so the best place to be is the top right, and
+// a dashed box marks the target: at least the set saving, and at least the
+// share of tasks that still counts as close. A point has its verdict's
+// colour. Nil when the screen is too small or no cost is known.
 func costChart(s State, c ctx) []string {
 	t := s.Data.Rerun
-	height := min(11, s.Rows-3-len(t.Summary)-16)
+	height := min(11, s.Rows-3-len(t.Summary)-17)
 	width := min(64, c.w-34)
 	if height < 4 || width < 30 {
 		return nil
 	}
-	most, least := 0.0, 100.0
-	for _, sum := range t.Summary {
-		if sum.CostUSD == nil || sum.Ran == 0 {
+	type point struct {
+		i            int
+		saved, share float64
+	}
+	var points []point
+	least, floor := 100.0, 0.0
+	for i, sum := range t.Summary {
+		saved, ok := t.Saved(sum)
+		if !ok || sum.Ran == 0 {
 			continue
 		}
-		most = max(most, *sum.CostUSD)
-		least = min(least, 100*float64(sum.Same)/float64(sum.Ran))
+		p := point{i, saved, 100 * float64(sum.Same) / float64(sum.Ran)}
+		points = append(points, p)
+		least, floor = min(least, p.share), min(floor, p.saved)
 	}
-	if most == 0 {
+	if len(points) < 2 {
 		return nil
 	}
 	low := math.Max(0, math.Floor((least-5)/10)*10)
+	floor = math.Floor(floor/10) * 10
+	colOf := func(saved float64) int {
+		return int(math.Round((min(saved, 100) - floor) / (100 - floor) * float64(width-1)))
+	}
+	rowOf := func(share float64) int {
+		return max(0, min(height-1, int(math.Round((100-share)/(100-low)*float64(height-1)))))
+	}
 	type mark struct {
 		col   int
 		text  string
-		style int // 0 plain, 1 muted, 2 chosen
+		style int // 0 plain, 1 muted, 2 chosen, 3 the target box
+		hue   string
 	}
 	rows := make([][]mark, height)
 	taken := make([][]bool, height)
@@ -565,22 +598,27 @@ func costChart(s State, c ctx) []string {
 		}
 		return true
 	}
-	put := func(row, col int, text string, style int) {
-		rows[row] = append(rows[row], mark{col, text, style})
+	put := func(row, col int, text string, style int, hue string) {
+		rows[row] = append(rows[row], mark{col, text, style, hue})
 		for k := col; k < col+term.Width(text); k++ {
 			taken[row][k] = true
 		}
 	}
-	for i, sum := range t.Summary {
-		if sum.CostUSD == nil || sum.Ran == 0 {
-			continue
+	for _, p := range points {
+		sum := t.Summary[p.i]
+		row, col := rowOf(p.share), colOf(p.saved)
+		hue := ""
+		switch sum.Kind {
+		case report.VerdictSwitch:
+			hue = sameHue
+		case report.VerdictClose:
+			hue = unsureHue
+		case report.VerdictDiffers:
+			hue = offHue
 		}
-		share := 100 * float64(sum.Same) / float64(sum.Ran)
-		row := int(math.Round((100 - share) / (100 - low) * float64(height-1)))
-		col := int(math.Round((most - *sum.CostUSD) / most * float64(width-1)))
 		style := 0
 		switch {
-		case i == s.Pass:
+		case p.i == s.Pass:
 			style = 2
 		case sum.Arm.Baseline || sum.Arm.Again:
 			style = 1
@@ -594,12 +632,12 @@ func costChart(s State, c ctx) []string {
 			switch {
 			case !free(r, col, 1):
 			case free(r, col+1, n+2) && col+2+n <= width+30:
-				put(r, col, c.g("●", "o"), style)
-				put(r, col+2, name, style)
+				put(r, col, c.g("●", "o"), style, hue)
+				put(r, col+2, name, style, "")
 				placed = true
 			case free(r, col-2-n, n+2):
-				put(r, col-1-n, name, style)
-				put(r, col, c.g("●", "o"), style)
+				put(r, col-1-n, name, style, "")
+				put(r, col, c.g("●", "o"), style, hue)
 				placed = true
 			}
 		}
@@ -607,35 +645,64 @@ func costChart(s State, c ctx) []string {
 			for row < height-1 && !free(row, col, 1) {
 				row++
 			}
-			put(row, col, c.g("●", "o"), style)
+			put(row, col, c.g("●", "o"), style, hue)
 		}
 	}
-	out := []string{" " + c.p.Bold("   Where does each model land?") + c.p.Muted("   top right is best"), "", " " + c.p.Muted("   SAME END STATE")}
+	// The target box, in the cells the points and names left free.
+	saving, same := t.Target()
+	boxCol, boxRow := colOf(saving), rowOf(same)
+	if same < low {
+		boxRow = height - 1
+	}
+	for r := 0; r <= boxRow; r++ {
+		if free(r, boxCol, 1) {
+			glyph := c.g("┊", ":")
+			if r == boxRow {
+				glyph = c.g("└", "+")
+			}
+			put(r, boxCol, glyph, 3, "")
+		}
+	}
+	for k := boxCol + 1; k < width; k++ {
+		if free(boxRow, k, 1) {
+			put(boxRow, k, c.g("┄", "."), 3, "")
+		}
+	}
+	pct := func(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) + "%" }
+	out := []string{
+		" " + c.p.Bold("   Where does each model land?") + c.p.Muted("   top right is best"),
+		" " + c.p.Muted("   The box: at least "+pct(saving)+" saved, and at least "+pct(same)+" of tasks ended the same."),
+		"",
+		" " + c.p.Muted("   SAME END STATE"),
+	}
 	for r := 0; r < height; r++ {
 		axis := "     " + c.g("│", "|")
 		if r == 0 || r == height-1 || r == (height-1)/2 {
-			pct := 100 - (100-low)*float64(r)/float64(height-1)
-			axis = term.PadStart(fmt.Sprintf("%.0f%%", pct), 4) + " " + c.g("┤", "+")
+			axis = term.PadStart(fmt.Sprintf("%.0f%%", 100-(100-low)*float64(r)/float64(height-1)), 4) + " " + c.g("┤", "+")
 		}
-		sort.Slice(rows[r], func(a, b int) bool { return rows[r][a].col < rows[r][b].col })
+		sort.SliceStable(rows[r], func(a, b int) bool { return rows[r][a].col < rows[r][b].col })
 		line, at := "", 0
 		for _, m := range rows[r] {
 			text := m.text
-			switch m.style {
-			case 1:
+			switch {
+			case m.style == 3:
+				text = c.p.Hue(sameHue, text)
+			case m.hue != "":
+				text = c.p.Bold(c.p.Hue(m.hue, text))
+			case m.style == 1:
 				text = c.p.Muted(text)
-			case 2:
-				text = c.p.Bold(c.p.Hue(sameHue, text))
+			case m.style == 2:
+				text = c.p.Bold(text)
 			}
 			line += strings.Repeat(" ", max(0, m.col-at)) + text
 			at = m.col + term.Width(m.text)
 		}
 		out = append(out, " "+"   "+c.p.Muted(axis)+" "+line)
 	}
-	left, right := usd(&most), "$0"
+	left, right := pct(floor), "100%"
 	out = append(out,
 		" "+"   "+c.p.Muted("     "+c.g("└", "+")+strings.Repeat(c.g("─", "-"), width+1)),
-		" "+"   "+c.p.Muted("       "+left+strings.Repeat(" ", max(1, width-term.Width(left)-term.Width(right)))+right+"   cost per task"),
+		" "+"   "+c.p.Muted("       "+left+strings.Repeat(" ", max(1, width-term.Width(left)-term.Width(right)))+right+"   cost saved per task"),
 		"")
 	return out
 }
@@ -969,6 +1036,7 @@ var helpText = []string{
 	"r           draw the path again, a turn at a time",
 	"t           its tasks, starting on one that ended differently (or Enter)",
 	"Left, right step through tasks, n the next that ended differently",
+	"c           edit the settings file in your editor ($VISUAL, $EDITOR or vim)",
 	"Esc back, o opens the HTML page, q quits",
 }
 
@@ -1006,6 +1074,12 @@ func ScreenLines(s State, o Screen) []string {
 	}
 	if s.Data.HTMLPath != "" {
 		keys = append(keys[:len(keys)-1], "o page", keys[len(keys)-1])
+	}
+	if s.Data.ConfigPath != "" {
+		keys = append(keys[:len(keys)-1], "c config", keys[len(keys)-1])
+	}
+	if s.Notice != "" && rows >= 3 {
+		lines[rows-2] = " " + c.p.Hue(unsureHue, c.cut(s.Notice, c.w-2))
 	}
 	lines = append(lines[:rows-1], c.p.Muted(" "+strings.Join(append(keys, "? help"), "   ")))
 	if s.Help {
