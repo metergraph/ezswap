@@ -225,3 +225,28 @@ func TestUpstreamModelNamesAModelAsTheUpstreamDoes(t *testing.T) {
 		t.Errorf("shellCommand: %q", got)
 	}
 }
+
+func TestAThresholdTheFileSetIsReadAgainAfterAnEdit(t *testing.T) {
+	dir := t.TempDir()
+	writeConfig(t, dir, "close-percent: 25\n")
+	s := &session{io: IO{Cwd: dir}, v: values{strings: map[string]string{}, lists: map[string][]string{}, bools: map[string]bool{}}}
+	if err := s.rerunSettings(); err != nil {
+		t.Fatal(err)
+	}
+	if n, given, err := s.percentSetting("close-percent"); err != nil || !given || n != 25 {
+		t.Fatalf("at the start: %v %v %v", n, given, err)
+	}
+	// Edited while a view is open: the file's new value is the one read.
+	writeConfig(t, dir, "close-percent: 60\n")
+	if n, _, _ := s.percentSetting("close-percent"); n != 60 {
+		t.Errorf("after an edit: %v", n)
+	}
+	// A flag is not the file's to change.
+	flagged := &session{io: IO{Cwd: dir}, v: values{strings: map[string]string{"close-percent": "40"}, lists: map[string][]string{}, bools: map[string]bool{}}}
+	if err := flagged.rerunSettings(); err != nil {
+		t.Fatal(err)
+	}
+	if n, _, _ := flagged.percentSetting("close-percent"); n != 40 {
+		t.Errorf("a flag was overridden by the file: %v", n)
+	}
+}

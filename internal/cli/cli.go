@@ -259,6 +259,10 @@ type session struct {
 	// shown. A command to run and the host that receives the API key are
 	// never taken from a file without being shown and confirmed by hand.
 	fromSettings map[string]string
+	// Options whose value came from the settings file, not a flag. They
+	// are read from the file again when asked for later, so an edit made
+	// while a view is open is seen.
+	fileSet map[string]bool
 	// What the command did, for the event sent if telemetry is on.
 	event telemetry.Event
 }

@@ -258,3 +258,12 @@ func TestAPassThatMissedTasksGetsNoVerdictOfAgreement(t *testing.T) {
 		t.Errorf("%q: %s", s.Kind, s.Verdict)
 	}
 }
+
+func TestAToolNamedAnswerIsStillATool(t *testing.T) {
+	call := agentCall("a", "prod", 1, 1, 0, 1, "", [2]string{"answer", `{"id":"A"}`})
+	got := BuildTrajectories([]ArmCalls{{Arm: TrajArm{ID: "recorded"}, Calls: []types.CapturedCall{call}}}, nil, nil)
+	run := got.Tasks[0].Runs["recorded"]
+	if run.Finished || len(run.Effects) != 1 || len(run.Turns[0].Act.Calls) != 1 {
+		t.Errorf("a tool named answer was read as text: %+v", run)
+	}
+}

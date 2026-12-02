@@ -406,6 +406,10 @@ func (s *session) rerunSettings() error {
 		shown = s.configPath
 	}
 	for _, name := range append(append([]string{}, s.fromConfig...), taken...) {
+		if s.fileSet == nil {
+			s.fileSet = map[string]bool{}
+		}
+		s.fileSet[name] = true
 		if name == "command" || name == "upstream" {
 			if s.fromSettings == nil {
 				s.fromSettings = map[string]string{}
@@ -430,8 +434,12 @@ func upstreamHost(upstream string) string {
 // command line, or from the rerun settings of the settings file here.
 func (s *session) percentSetting(name string) (float64, bool, error) {
 	text, given := s.v.str(name)
-	if !given {
-		peek := s.quiet(s.v.clone())
+	if !given || s.fileSet[name] {
+		// Not a flag: read the file as it is now. A value the file set
+		// when the command started may have been edited since.
+		fresh := s.v.clone()
+		delete(fresh.strings, name)
+		peek := s.quiet(fresh)
 		peek.io.Cwd = s.io.Cwd
 		_, _, _ = peek.applyConfig("rerun")
 		text, given = peek.v.str(name)

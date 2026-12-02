@@ -89,6 +89,10 @@ func readToolCall(value any) (toolCall, bool) {
 	return toolCall{ID: id, Name: name, Arguments: arguments}, true
 }
 
+// HasToolCalls says a response's tool calls hold at least one call. A
+// response with none is an answer, whatever its text looks like.
+func HasToolCalls(toolCalls any) bool { return len(readToolCalls(toolCalls)) > 0 }
+
 func readToolCalls(value any) []toolCall {
 	list, ok := decodeJSON(value).([]any)
 	if !ok {

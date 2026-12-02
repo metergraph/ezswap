@@ -353,12 +353,13 @@ func trajectoriesOf(calls []types.CapturedCall, effects map[string]bool, price P
 		if call.Response.ToolCalls != nil {
 			toolCalls = call.Response.ToolCalls
 		}
-		output, kind := cases.StepAction(toolCalls, call.Response.Text)
+		output, _ := cases.StepAction(toolCalls, call.Response.Text)
 		act := &RunAct{Calls: []RunCall{}}
 		switch {
-		case kind == types.AnswerAction:
-			// An answer stays text, even when the text is JSON that happens
-			// to name a tool.
+		case !cases.HasToolCalls(toolCalls):
+			// An answer is a response with no tool call. It stays text,
+			// even when the text is JSON that happens to name a tool, and
+			// a tool that is itself named "answer" stays a tool.
 			if output != nil {
 				act.Text = *output
 			}
