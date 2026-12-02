@@ -771,25 +771,6 @@ func counts(m map[string]int) string {
 	return strings.Join(parts, ", ")
 }
 
-// path is a run as its turns in a line: "a + b → c → answer".
-func path(c ctx, run *report.Trajectory) string {
-	steps := make([]string, len(run.Turns))
-	for i, turn := range run.Turns {
-		names := make([]string, len(turn.Act.Calls))
-		for k, line := range report.ActLines(turn.Act) {
-			if k < len(names) {
-				names[k] = line[0]
-			}
-		}
-		if len(names) == 0 {
-			steps[i] = "answer"
-			continue
-		}
-		steps[i] = strings.Join(names, " + ")
-	}
-	return term.CleanLine(strings.Join(steps, c.g(" → ", " > ")))
-}
-
 // ending is how a run ended against the recording, in a line.
 func ending(c ctx, arm report.TrajArm, run *report.Trajectory) string {
 	switch {
