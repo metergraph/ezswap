@@ -79,6 +79,8 @@ Agents. Before this release `map` left out every call that offered tools.
   and "Open a result" offers the result made last.
 - The guided workflow no longer stops with "--upstream is for record" when
   a map is run straight after recording.
+- The bundled price catalog is metergraph-core's of 2026-11-27.1, with
+  Bedrock geographic profiles and OpenAI embeddings priced.
 - The guided workflow's screens and the map explorer keep a left margin
   and wrap sentences at 88 columns. Analyze lists an agent's steps under
   the agent, with what each compares, and leaves a part with too few cases
