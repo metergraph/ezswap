@@ -5,91 +5,84 @@ All notable changes to this project are recorded here. The format follows
 uses [semantic versioning](https://semver.org/). Until 1.0, a minor release
 may change the command line or the `run.json` format.
 
-## Unreleased
+## 0.3.0 (2026-12-02)
 
-- A rerun's page and terminal view are three panels, one question each.
-  The path: every task as a line that leaves the recording's path at the
-  turn the model called other tools, drawn a turn at a time, and whether it
-  still ended in the same state. What a task takes: turns, tokens, cost,
-  and median and 95th percentile time. How it finishes: tasks that ended
-  with an answer, were cut off, refused or stopped on a tool call.
-- The rerun page's sections are named Path, Performance, End state and
-  Task replayer. Performance is one chart and one table. End state leads
-  with the tasks that ended in the recording's state.
-- The Performance chart puts every model at the share of tasks that ended
-  in the same state against the share of the recording's cost it saves,
-  so the top right is best, with a box for the target: at least
-  `--min-saving-percent` saved (`min-saving-percent:` in `ezswap.yaml`,
-  default 50) and at least 100 minus `close-percent` of tasks the same.
-  Each point has its verdict's colour.
-- In the terminal, the second panel is Performance, with that chart above
-  the table. One task is a table: a column per turn with its tools, turns
-  that called other tools than the recording in colour, and each pass's
-  turns, tokens, cost and time on its row.
-- A rerun has a third verdict, close: the model ends more tasks
-  differently than a second run of the recorded model does, but at most
-  `--close-percent` of them (`close-percent:` in `ezswap.yaml`, default
-  25, read when a result is opened too).
-- The page and the terminal view mark each model with its verdict: a green
-  tick for a candidate to switch, a yellow dot for close, a cross for not
-  a like-for-like swap, a ring for the recorded model run again. The judge's question is listed sentence by
-  sentence, with where to change it.
-- The guided flow's "Open a result" offers the result made last, the
-  map's or the rerun's.
-- `skills/ezswap` is an agent skill: copy it into a coding agent's skills
-  folder and the agent can explain ezswap and run it, asking before any
-  step that spends money or runs your agent's tools.
-- In the rerun's terminal view, `t` opens the tasks (Enter still does),
-  and `c` opens `ezswap.yaml` in your editor and reads `close-percent`
-  and `min-saving-percent` again when you close it.
-- `rerun` draws each pass as it runs, a bar that fills as the calls come
-  in, and the comparison of final answers the same way.
-- `rerun --judge` and `ezswap judge <rerun.json>` ask the judge whether
-  each task's final answer says the same as the recording's.
-- `--judge-question` (`judge-question:` in `ezswap.yaml`) sets what the
-  judge asks: `strict` (the same facts, commitments and next steps, the
-  default for `map`), `outcome` (the same actions, decisions and findings,
-  the default for a rerun's final answers) or a sentence of your own. The
-  result file records the question, and another question judges again.
-- Every view ends in a sentence per model: a candidate to switch, a
-  candidate for some parts and which it differs on, or not a like-for-like
-  swap, with the change in cost. A rerun's sentence reads each model
-  against a second run of the recorded one. It says "behaves like" and
-  "differs", never better or worse.
+Agents. Before this release `map` left out every call that offered tools.
+
+### Rerun: your agent's own path on each model
+
+- `ezswap rerun --models LIST -- <command>` runs your agent again through
+  the recorder, once on its own model and once per model, by rewriting the
+  model name in each request. It compares every task with the recording:
+  whether it ended in the same state (the same calls to the tools named
+  with `--effects`), the turn at which it first called other tools, and
+  the turns, tokens, cost and time it took. The agent's tools run for real
+  on every pass. See `docs/rerun.md`.
 - `rerun` shows the command it will run and the host that will receive the
   agent's API key, says when either came from `ezswap.yaml`, and asks.
   `--yes` does not skip that question for a command or upstream from a
-  settings file.
+  settings file. Each pass then draws a bar that fills as its calls come
+  in.
+- It writes `rerun.json` and a page with four sections. Path: every task
+  as a line that leaves the recorded path at a turn, drawn a turn at a
+  time. Performance: each model at the share of tasks that ended in the
+  same state against the share of the recording's cost it saves, so the
+  top right is best, above a table of turns, tokens, cost and time. End
+  state: tasks that ended in the recording's state, and judged answers
+  that say the same. Task replayer: one task, every pass turn by turn.
+- On a terminal it ends in an interactive view with the first three as
+  panels (`1`, `2`, `3`). `t` opens one task as a table with a column per
+  turn. `report` reopens a `rerun.json`.
+- Each model gets a sentence and a mark, read against a second run of the
+  recorded model: a candidate to switch, close, or not a like-for-like
+  swap. Close means it ends more tasks differently than the second run
+  does, but at most `--close-percent` of them (default 25).
+- `--min-saving-percent` (default 50) is the least cost saving that puts a
+  model in the Performance chart's target box, with at least 100 minus
+  `close-percent` of tasks the same. It moves the box and nothing else.
+- `rerun --judge` and `ezswap judge <rerun.json>` ask a judge model
+  whether each task's final answer says the same as the recording's.
+- `ezswap.yaml` can hold a rerun's `command`, `models`, `effects`,
+  `upstream`, `port` and the two thresholds. The thresholds are read when
+  a result is opened too. In the terminal view, `c` opens the file in your
+  editor and reads them again when you close it.
 
-- `ezswap rerun --models LIST -- <command>` runs your agent again through
-  the recorder, once per model, by rewriting the model name in each
-  request. It compares every task with the recording: whether it ended in
-  the same state (the same calls to the tools named with `--effects`), and
-  the turns, tokens, cost and time it took. Each model takes its own path,
-  so a task can take more or fewer turns than it did when recorded. The
-  agent's tools run for real on every pass. On a terminal it ends in an
-  interactive view of the passes and of each task's paths, and the guided
-  workflow offers it on its first screen. See `docs/rerun.md`.
-- `map` replays agent steps. A call that offers tools, or whose conversation
-  holds tool calls and results, is replayed with its recorded history and
-  the same tools, and compared on its next action: the tools called and
-  their arguments, or the answer. No tool runs again. Steps are split into
-  parts by what production did next, such as `page_security @support-agent`.
-  Before, `map` left these calls out. See "Agent steps" in
+### Step replay in `map`
+
+- `map` replays agent steps. A call that offers tools, or whose
+  conversation holds tool calls and results, is replayed with its recorded
+  history and the same tools, and compared on its next action: the tools
+  called and their arguments, or the answer. No tool runs again. Steps are
+  split into parts by what production did next, such as
+  `page_security @support-agent`. See "Agent steps" in
   `docs/sensitivity-map.md`.
 - For an agent, `map` samples whole runs: `--per-part N` is the latest N
-  runs, every step of each. The HTML page and the explorer open on the
-  agent, in one measure: the runs each model did the same way as the
-  recording, beside the cost of a run and production's own model run
-  again; the turns the chosen model did the same at, by what the recording
-  did there; and one run turn by turn. The grid of parts is one key away
-  (`g`) in the explorer and folded at the foot of the page.
+  runs, every step of each. The page and the explorer open on the agent,
+  in one measure: the runs each model did the same way as the recording,
+  beside the cost of a run and production's own model run again. The grid
+  of parts is one key away (`g`) in the explorer and folded at the foot of
+  the page.
+
+### Also
+
+- Every view ends in a sentence per model. It says "behaves like" and
+  "differs", never better or worse.
+- `--judge-question` (`judge-question:` in `ezswap.yaml`) sets what the
+  judge asks: `strict` (the same facts, commitments and next steps, the
+  default for `map`), `outcome` (the same actions, decisions and findings,
+  the default for a rerun) or a sentence of your own. The result file
+  records the question, and another question judges again.
+- `skills/ezswap` is an agent skill: copy it into a coding agent's skills
+  folder and the agent can explain ezswap and run it, asking before any
+  step that spends money or runs your agent's tools.
+- The guided workflow offers Rerun on its first screen and after Record,
+  and "Open a result" offers the result made last.
 - The guided workflow no longer stops with "--upstream is for record" when
   a map is run straight after recording.
-- The guided workflow's screens and the map explorer keep a left margin,
-  wrap sentences at 88 columns and give the explorer's columns room for
-  their headers. Analyze lists an agent's steps under the agent, with what
-  each compares, and leaves a part with too few cases unticked.
+- The guided workflow's screens and the map explorer keep a left margin
+  and wrap sentences at 88 columns. Analyze lists an agent's steps under
+  the agent, with what each compares, and leaves a part with too few cases
+  unticked.
 
 ## 0.2.0 (2026-11-30)
 
