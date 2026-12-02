@@ -21,8 +21,9 @@ ezswap works in two steps, and you can stop after the first.
 
 Both are read against your current model run a second time, so a
 difference counts only when it is more than that model differs from
-itself. Each ends in a sentence per model: a candidate to switch, a
-candidate for some parts, or not a like-for-like swap.
+itself. Each ends in a sentence per model: it behaves like the model you
+use, it does on some parts, or it is not a like-for-like swap. The
+sentences describe. Whether to switch is your call.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/metergraph/ezswap/main/docs/images/rerun-dark.png">

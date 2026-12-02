@@ -90,13 +90,13 @@ func Verdicts(m *Map) []Verdict {
 			v.Line = "Not enough to say: no part had enough comparable cases."
 		case v.Beyond == 0:
 			v.Kind = VerdictSwitch
-			v.Line = fmt.Sprintf("A candidate to switch: it behaves like %s on all %s that could be compared.", production, partsWord(labelled))
+			v.Line = fmt.Sprintf("Behaves like %s on all %s that could be compared.", production, partsWord(labelled))
 		case v.Within == 0:
 			v.Kind = VerdictDiffers
 			v.Line = fmt.Sprintf("Not a like-for-like swap: it differs from %s on all %s that could be compared.", production, partsWord(labelled))
 		default:
 			v.Kind = VerdictPartly
-			v.Line = fmt.Sprintf("A candidate for %d of %s. It differs on: %s.", v.Within, partsWord(labelled), strings.Join(v.Differs, ", "))
+			v.Line = fmt.Sprintf("Behaves like %s on %d of %s. It differs on: %s.", production, v.Within, partsWord(labelled), strings.Join(v.Differs, ", "))
 		}
 		if v.Kind == VerdictSwitch || v.Kind == VerdictPartly {
 			v.Line += costPhrase(v.CostChange)
@@ -164,7 +164,7 @@ func rerunVerdicts(t *Trajectories) {
 		}
 		switch {
 		case differ == 0:
-			s.Kind, s.Verdict = VerdictSwitch, "A candidate to switch: every task ended in the same state."
+			s.Kind, s.Verdict = VerdictSwitch, "Every task ended in the same state as the recording."
 		case PairedTest(onlyPass, onlyAgain) && float64(differ)*100 <= closeShare*float64(s.Ran):
 			s.Kind = VerdictClose
 			s.Verdict = fmt.Sprintf("Close, not like-for-like: it ends %d of %d tasks differently, more than a second run of the recorded model does, and within the %s%% counted as close.", differ, s.Ran, strconv.FormatFloat(closeShare, 'f', -1, 64))
@@ -173,7 +173,7 @@ func rerunVerdicts(t *Trajectories) {
 			s.Verdict = fmt.Sprintf("Not a like-for-like swap: it ends %d of %d tasks differently, more than a second run of the recorded model does.", differ, s.Ran)
 		default:
 			s.Kind = VerdictSwitch
-			s.Verdict = fmt.Sprintf("A candidate to switch: it ends %d of %d tasks differently, no more than a second run of the recorded model does.", differ, s.Ran)
+			s.Verdict = fmt.Sprintf("No more different than a second run of the recorded model: it ends %d of %d tasks differently.", differ, s.Ran)
 		}
 	}
 }

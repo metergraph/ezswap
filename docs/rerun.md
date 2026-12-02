@@ -188,7 +188,7 @@ run a second time:
 
 | Mark | Sentence | When |
 | --- | --- | --- |
-| ✓ | A candidate to switch | It ends no more tasks differently than the second run of the recorded model does. |
+| ✓ | No more different than a second run | It ends no more tasks differently than the second run of the recorded model does. |
 | ● | Close, not like-for-like | It ends more tasks differently than that, but at most `close-percent` of its tasks. |
 | ✕ | Not a like-for-like swap | It ends more tasks differently than that, and more than `close-percent` of them. |
 
@@ -198,6 +198,11 @@ read when a result is opened as well as when it is made, so changing it in
 the settings file changes what `ezswap report rerun.json` shows, without
 another rerun. "Close" is a threshold you chose, not a finding: it says how
 many tasks differ, never that the difference is acceptable.
+
+No sentence recommends a model. The first says the test found no more
+difference than the recorded model shows against itself, which with few
+tasks is weak evidence that there is none. Open the tasks before you
+switch.
 
 `--min-saving-percent N` (`min-saving-percent:`) is the least a model must
 save per task, against the recording's cost, to sit in the chart's target

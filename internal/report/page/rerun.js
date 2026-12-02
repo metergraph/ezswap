@@ -35,11 +35,11 @@ function ezswapRerun(app, D) {
   function svg(tag, attrs, parent) { var n = document.createElementNS(NS, tag); for (var k in attrs) n.setAttribute(k, attrs[k]); if (parent) parent.appendChild(n); return n; }
   function summaryOf(id) { return D.summary.filter(function (s) { return s.arm.id === id; })[0]; }
   function name(arm) { return arm.label + (arm.baseline ? " (recorded)" : ""); }
-  // A pass's verdict as a mark: a candidate to switch, close, or not a
+  // A pass's verdict as a mark: no more different than noise, close, or not a
   // like-for-like swap. The recorded model run again is the reference.
   function sign(s) {
     var kind = s.arm.again ? "ref" : s.kind || "none", mark = { "switch": "✓", close: "●", differs: "✕", ref: "○" }[kind] || "";
-    var words = { "switch": "A candidate to switch", close: "Close", differs: "Not a like-for-like swap", ref: "The recorded model, run again" }[kind] || "";
+    var words = { "switch": "No more different than the recorded model run again", close: "Close", differs: "Not a like-for-like swap", ref: "The recorded model, run again" }[kind] || "";
     var n = el("span", "rr-sign rr-k-" + kind, mark); if (words) { n.title = words; n.setAttribute("aria-label", words); }
     return n;
   }

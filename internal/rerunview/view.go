@@ -713,7 +713,7 @@ func costChart(s State, c ctx) []string {
 }
 
 // verdictMark is a pass's verdict as one coloured character: a green tick
-// for a candidate to switch, a yellow dot for close, a cross for not a
+// for no more different than noise, a yellow dot for close, a cross for not a
 // like-for-like swap, a question mark for nothing to read it against. The
 // recorded model run again is the reference, and the recording has none.
 func verdictMark(c ctx, sum report.TrajSummary) string {

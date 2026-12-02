@@ -112,7 +112,7 @@ For a rerun, each model gets one sentence:
 
 | Sentence | Meaning |
 | --- | --- |
-| A candidate to switch | It ends no more tasks differently than the recorded model does when run again. |
+| No more different than a second run | It ends no more tasks differently than the recorded model does when run again. With few tasks this is weak evidence, not a recommendation. |
 | Close, not like-for-like | It ends more tasks differently than that, but at most `close-percent` of its tasks (default 25). |
 | Not a like-for-like swap | It ends more tasks differently than that, and more than `close-percent` of them. |
 

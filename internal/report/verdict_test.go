@@ -30,8 +30,8 @@ func TestVerdictsSayWhereAModelBehavesLikeTheOneInUse(t *testing.T) {
 	}
 	got := Verdicts(m)
 	for i, want := range []struct{ kind, text string }{
-		{VerdictSwitch, "A candidate to switch: it behaves like the model in use on all 2 parts that could be compared. It costs 90% less per call. 1 part could not be compared."},
-		{VerdictPartly, "A candidate for 1 of 2 parts. It differs on: page. It costs 90% less per call. 1 part could not be compared."},
+		{VerdictSwitch, "Behaves like the model in use on all 2 parts that could be compared. It costs 90% less per call. 1 part could not be compared."},
+		{VerdictPartly, "Behaves like the model in use on 1 of 2 parts. It differs on: page. It costs 90% less per call. 1 part could not be compared."},
 		{VerdictDiffers, "Not a like-for-like swap: it differs from the model in use on all 2 parts that could be compared. 1 part could not be compared."},
 		{VerdictUnknown, "Not enough to say: no part had enough comparable cases."},
 	} {

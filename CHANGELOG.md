@@ -34,9 +34,9 @@ Agents. Before this release `map` left out every call that offered tools.
   panels (`1`, `2`, `3`). `t` opens one task as a table with a column per
   turn. `report` reopens a `rerun.json`.
 - Each model gets a sentence and a mark, read against a second run of the
-  recorded model: a candidate to switch, close, or not a like-for-like
-  swap. Close means it ends more tasks differently than the second run
-  does, but at most `--close-percent` of them (default 25).
+  recorded model: no more different than that second run, close, or not a
+  like-for-like swap. Close means it ends more tasks differently than the
+  second run does, but at most `--close-percent` of them (default 25).
 - `--min-saving-percent` (default 50) is the least cost saving that puts a
   model in the Performance chart's target box, with at least 100 minus
   `close-percent` of tasks the same. It moves the box and nothing else.
@@ -82,7 +82,8 @@ Agents. Before this release `map` left out every call that offered tools.
 ### Also
 
 - Every view ends in a sentence per model. It says "behaves like" and
-  "differs", never better or worse.
+  "differs", never better or worse, and it does not recommend a switch:
+  finding no difference in a small sample is not finding there is none.
 - `--judge-question` (`judge-question:` in `ezswap.yaml`) sets what the
   judge asks: `strict` (the same facts, commitments and next steps, the
   default for `map`), `outcome` (the same actions, decisions and findings,
