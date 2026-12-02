@@ -26,15 +26,18 @@ candidate for some parts, or not a like-for-like swap.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/metergraph/ezswap/main/docs/images/rerun-dark.png">
-  <img alt="A rerun of a support agent recorded on Claude Sonnet 5.5. Each of 48 tasks is a line that leaves the recorded path at the turn a model called other tools. Sonnet run again ends 46 tasks in the same state, Claude Haiku 5.5 ends 36, GPT-5.4 nano 24 and GPT-5.4 mini 28. On nano, 9 tasks stay on the path, 15 leave it and end the same, and 24 end differently." src="https://raw.githubusercontent.com/metergraph/ezswap/main/docs/images/rerun-light.png">
+  <img alt="A rerun of a support agent recorded on Claude Sonnet 5.5. Each of 48 tasks is a line that leaves the recorded path at the turn a model called other tools. Sonnet run again ends 46 tasks in the same state, Claude Haiku 5.5 ends 36, GPT-5.4 nano 22 and GPT-5.4 mini 27. On nano, 6 tasks stay on the path, 16 leave it and end the same, and 26 end differently. Below, a chart of tasks that ended the same against cost saved: only Haiku reaches the target box." src="https://raw.githubusercontent.com/metergraph/ezswap/main/docs/images/rerun-light.png">
 </picture>
 
 <sub>A synthetic support agent with six tools, recorded on Claude Sonnet 5.5
 and run again on three cheaper models. Each line is a task. On GPT-5.4 nano
-most tasks leave the recorded path at the first turn; 15 of them still end
-in the same state and 24 do not, where Sonnet run a second time ends 46 of
-48 the same. The page's other panels show what a task takes (nano costs
-96% less and takes 3.4 turns against 2.9) and how each run finishes.</sub>
+most tasks leave the recorded path at the first turn; 16 of them still end
+in the same state and 26 do not, where Sonnet run a second time ends 46 of
+48 the same. The chart below puts each model at the tasks that ended the
+same against the cost it saves: all three save over 85%, and only Haiku
+reaches the box for "at least half the cost saved and three quarters of
+tasks the same". The rest of the page shows what a task takes, how the
+runs end, and each task turn by turn.</sub>
 
 The same recording, replayed call by call without running the app, gives
 the map of each call site:
