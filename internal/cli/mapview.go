@@ -80,11 +80,17 @@ func privatePage(r *types.RunFile, m *report.Map) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	return privateFile("map.html", text)
+}
+
+// privateFile writes a page into a new folder only this user can read, and
+// returns its path.
+func privateFile(name string, text []byte) (string, error) {
 	dir, err := os.MkdirTemp("", "ezswap-page-")
 	if err != nil {
 		return "", err
 	}
-	path := filepath.Join(dir, "map.html")
+	path := filepath.Join(dir, name)
 	// O_EXCL in a folder just made: nothing else can be there to follow.
 	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
