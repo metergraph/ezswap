@@ -62,6 +62,29 @@ var rerunRefuses = []string{
 	"adapter", "concurrency", "per-part", "only", "name", "part-key", "ignore", "fresh", "map",
 }
 
+// sameModel says two names are one model: equal, or one is the other
+// without its creator, as a provider's own API reports it.
+func sameModel(a, b string) bool {
+	a, b = strings.ToLower(strings.TrimSpace(a)), strings.ToLower(strings.TrimSpace(b))
+	bare := func(name string) string { return name[strings.LastIndex(name, "/")+1:] }
+	return a == b || (bare(a) == bare(b) && (!strings.Contains(a, "/") || !strings.Contains(b, "/")))
+}
+
+// commonModel is the model most of a recording's calls ran on, or "".
+func commonModel(calls []types.CapturedCall) string {
+	count, best := map[string]int{}, ""
+	for _, call := range calls {
+		if call.Model == nil || *call.Model == "" {
+			continue
+		}
+		count[*call.Model]++
+		if count[*call.Model] > count[best] {
+			best = *call.Model
+		}
+	}
+	return best
+}
+
 // shellCommand is one line of command as the platform's shell runs it.
 func shellCommand(line string) []string {
 	if runtime.GOOS == "windows" {
@@ -160,19 +183,64 @@ func (s *session) rerun(command []string) (outcome, error) {
 		baseline = filepath.Join(s.io.Cwd, baseline)
 	}
 	root := filepath.Join(out, "rerun")
-	var passes []rerunPass
 	haveBaseline := false
 	if info, err := os.Stat(baseline); err == nil && info.Size() > 0 {
 		haveBaseline = true
 	} else if named {
 		return outcome{}, usagef("Could not read " + s.shownPath(baseline) + ".")
 	}
+	// A recording that cannot be read is found before anything is spent.
+	var recorded []types.CapturedCall
+	if haveBaseline {
+		calls, err := adapters.ReadTraces(baseline, adapters.ReadTracesOptions{})
+		if err != nil {
+			return outcome{}, &cliError{ExitError, "rerun_failed", "Could not read " + s.shownPath(baseline) + ": " + sentence(err.Error())}
+		}
+		if len(calls) == 0 {
+			return outcome{}, &cliError{ExitError, "rerun_failed", s.shownPath(baseline) + " holds no model call that could be read, so there is nothing to compare a rerun with."}
+		}
+		recorded = calls
+	}
+	// The baseline model, when one is named: the model the others are read
+	// against. Its passes are sent to it whatever model the agent asks for,
+	// and a recording made on another model is not the baseline's.
+	baselineModel, _ := s.v.str("baseline-model")
+	baselineModel = strings.TrimSpace(baselineModel)
+	sentBaseline, otherRecording := "", ""
+	if baselineModel != "" {
+		if sentBaseline, err = upstreamModel(upstream, baselineModel); err != nil {
+			return outcome{}, err
+		}
+		for _, model := range models {
+			if sameModel(model, baselineModel) {
+				return outcome{}, usagef(model + " is the baseline. Take it out of the candidates: the baseline is run a second time already.")
+			}
+		}
+		if on := commonModel(recorded); haveBaseline && on != "" && !sameModel(on, baselineModel) {
+			if named {
+				return outcome{}, usagef(s.shownPath(baseline) + " was recorded on " + on + ", not on the baseline " + baselineModel + ".")
+			}
+			haveBaseline, recorded, otherRecording = false, nil, on
+		}
+	}
+	baselineArm := func(id string) rerunPass {
+		p := rerunPass{arm: report.TrajArm{ID: id, Label: id, Again: id == "again"}, dir: filepath.Join(root, id)}
+		if baselineModel != "" {
+			short := baselineModel[strings.LastIndex(baselineModel, "/")+1:]
+			p.arm.Model, p.arm.Label, p.model, p.shown = baselineModel, short, sentBaseline, baselineModel
+			if p.arm.Again {
+				p.arm.Label = short + " again"
+			}
+		}
+		return p
+	}
+	var passes []rerunPass
 	if !haveBaseline {
-		// Nothing recorded yet: the first pass is the recording.
-		passes = append(passes, rerunPass{arm: report.TrajArm{ID: "recorded", Label: "recorded"}, dir: filepath.Join(root, "recorded")})
+		// Nothing recorded on the baseline yet: the first pass is the recording.
+		passes = append(passes, baselineArm("recorded"))
 	}
 	if !s.v.bool("no-noise-floor") {
-		passes = append(passes, rerunPass{arm: report.TrajArm{ID: "again", Label: "again", Again: true}, dir: filepath.Join(root, "again")})
+		passes = append(passes, baselineArm("again"))
 	}
 	for i, model := range models {
 		short := model[strings.LastIndex(model, "/")+1:]
@@ -186,18 +254,6 @@ func (s *session) rerun(command []string) (outcome, error) {
 			arm:   report.TrajArm{ID: id, Label: short, Model: model},
 			model: sent, shown: model, dir: filepath.Join(root, id+"-"+slug(model)),
 		})
-	}
-	// C: a recording that cannot be read is found before anything is spent.
-	var recorded []types.CapturedCall
-	if haveBaseline {
-		calls, err := adapters.ReadTraces(baseline, adapters.ReadTracesOptions{})
-		if err != nil {
-			return outcome{}, &cliError{ExitError, "rerun_failed", "Could not read " + s.shownPath(baseline) + ": " + sentence(err.Error())}
-		}
-		if len(calls) == 0 {
-			return outcome{}, &cliError{ExitError, "rerun_failed", s.shownPath(baseline) + " holds no model call that could be read, so there is nothing to compare a rerun with."}
-		}
-		recorded = calls
 	}
 
 	judgeKey := ""
@@ -225,10 +281,20 @@ func (s *session) rerun(command []string) (outcome, error) {
 		tell = func(text string) { fmt.Fprintln(s.io.Stderr, text) }
 	}
 	tell(fmt.Sprintf("Run the agent %s, through the recorder:", plural(len(passes), "more time")))
+	if otherRecording != "" {
+		tell("The recording here is on " + term.CleanLine(otherRecording) + ", not the baseline, so the baseline is recorded first.")
+	}
 	for _, p := range passes {
 		name := term.CleanLine(p.shown)
 		if name == "" {
 			name = "its own model"
+		}
+		switch {
+		case baselineModel == "":
+		case p.arm.ID == "recorded":
+			name += "  (the baseline)"
+		case p.arm.Again:
+			name += "  (the baseline, a second time)"
 		}
 		tell("  " + name)
 	}
