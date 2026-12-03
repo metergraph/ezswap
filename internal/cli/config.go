@@ -49,7 +49,7 @@ func configKeys(command string, mapMode bool) []string {
 		keys = append(keys, "sample")
 	case command == "rerun":
 		// A rerun runs the agent, not replays: it takes its own settings.
-		return []string{"models", "effects", "upstream", "port", "out", "command", "baseline", "no-noise-floor", "judge", "judge-question", "close-percent", "min-saving-percent"}
+		return []string{"models", "effects", "upstream", "port", "out", "command", "baseline", "no-noise-floor", "judge", "judge-question", "close-percent", "min-saving-percent", "baseline-model"}
 	default:
 		return nil
 	}
@@ -136,6 +136,20 @@ func (s *session) applyConfig(command string) ([]string, string, error) {
 		// Every value is checked, even one a flag overrides or another
 		// command takes: a broken file is reported where it is broken.
 		value := doc[name]
+		// models may name the baseline and the candidates apart:
+		//   models: {baseline: a/b, candidates: [c/d, e/f]}
+		// The candidates are the models; the baseline is baseline-model.
+		if split, ok := value.(map[string]any); ok && name == "models" {
+			candidates, baselineModel, err := configModels(split)
+			if err != nil {
+				return nil, "", usagef(fmt.Sprintf("%s: models %s.", shown, err))
+			}
+			value = candidates
+			if _, given := s.v.strings["baseline-model"]; baselineModel != "" && !given && slices.Contains(keys, "baseline-model") {
+				s.v.strings["baseline-model"] = baselineModel
+				taken = append(taken, "baseline-model")
+			}
+		}
 		var on bool
 		var items []string
 		var text string
@@ -203,6 +217,34 @@ func configString(name string, value any) (string, error) {
 		}
 	}
 	return "", errors.New("takes a single value")
+}
+
+// configModels reads models written as a baseline and its candidates.
+func configModels(split map[string]any) (candidates any, baseline string, err error) {
+	for key, value := range split {
+		switch key {
+		case "baseline":
+			text, ok := value.(string)
+			if !ok || strings.TrimSpace(text) == "" {
+				return nil, "", errors.New("takes one model as its baseline")
+			}
+			baseline = strings.TrimSpace(text)
+		case "candidates":
+			if _, err := configList(value); err != nil {
+				return nil, "", errors.New("takes a list of models as its candidates")
+			}
+			candidates = value
+		default:
+			return nil, "", fmt.Errorf("has baseline and candidates, not %q", key)
+		}
+	}
+	if candidates == nil {
+		return nil, "", errors.New("needs candidates: the models to try")
+	}
+	if text, ok := candidates.(string); ok {
+		candidates = []any{text}
+	}
+	return candidates, baseline, nil
 }
 
 // configList is a repeatable option's values: one text or a list of texts.

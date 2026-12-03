@@ -250,3 +250,88 @@ func TestAThresholdTheFileSetIsReadAgainAfterAnEdit(t *testing.T) {
 		t.Errorf("a flag was overridden by the file: %v", n)
 	}
 }
+
+func TestModelsCanNameTheBaselineAndTheCandidates(t *testing.T) {
+	const settings = "models:\n  baseline: anthropic/claude-old\n  candidates:\n    - openai/small\n    - openai/smaller\n"
+	// With nothing recorded, the baseline is recorded first and run again.
+	dir := t.TempDir()
+	writeConfig(t, dir, settings)
+	out := cli(t, []string{"rerun", "--upstream", "https://gateway.example.com", "--", "echo", "hello"}, inDir(dir), nil)
+	for _, want := range []string{
+		"anthropic/claude-old  (the baseline)", "anthropic/claude-old  (the baseline, a second time)", "openai/small", "openai/smaller",
+		"Run the agent 4 more times",
+	} {
+		if !strings.Contains(out.stdout, want) {
+			t.Errorf("the plan lacks %q:\n%s", want, out.stdout)
+		}
+	}
+	// A recording made on another model is not the baseline's: the baseline
+	// is recorded first, and the rerun says why.
+	dir = t.TempDir()
+	writeConfig(t, dir, settings)
+	traces := writePartTraces(t, partSpec{name: "classify", count: 3})
+	data, err := os.ReadFile(traces)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "ezswap-out"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ezswap-out", "traces.jsonl"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out = cli(t, []string{"rerun", "--upstream", "https://gateway.example.com", "--", "echo", "hello"}, inDir(dir), nil)
+	if !strings.Contains(out.stdout, "The recording here is on gpt-4.1-mini, not the baseline, so the baseline is recorded first.") ||
+		!strings.Contains(out.stdout, "Run the agent 4 more times") {
+		t.Errorf("a recording on another model:\n%s\n%s", out.stdout, out.stderr)
+	}
+	// The same recording, named as the baseline by hand, is an error.
+	out = cli(t, []string{"rerun", "--upstream", "https://gateway.example.com", "--baseline", filepath.Join("ezswap-out", "traces.jsonl"), "--", "echo", "hello"}, inDir(dir), nil)
+	if out.code != ExitUsage || !strings.Contains(out.stderr, "was recorded on gpt-4.1-mini, not on the baseline anthropic/claude-old") {
+		t.Errorf("--baseline on another model: %d %s", out.code, out.stderr)
+	}
+	// A recording on the baseline is used as it is: one pass fewer.
+	out = cli(t, []string{"rerun", "--upstream", "https://gateway.example.com", "--baseline-model", "openai/gpt-4.1-mini", "--", "echo", "hello"}, inDir(dir), nil)
+	if !strings.Contains(out.stdout, "Run the agent 3 more times") || strings.Contains(out.stdout, "recorded first") {
+		t.Errorf("a recording on the baseline:\n%s", out.stdout)
+	}
+	// The baseline is not also a candidate.
+	dir = t.TempDir()
+	writeConfig(t, dir, "models:\n  baseline: openai/small\n  candidates: [openai/small, openai/smaller]\n")
+	out = cli(t, []string{"rerun", "--", "echo", "hello"}, inDir(dir), nil)
+	if out.code != ExitUsage || !strings.Contains(out.stderr, "openai/small is the baseline. Take it out of the candidates") {
+		t.Errorf("a baseline among the candidates: %d %s", out.code, out.stderr)
+	}
+	// A mistyped key is named.
+	dir = t.TempDir()
+	writeConfig(t, dir, "models:\n  base: openai/small\n  candidates: [openai/smaller]\n")
+	out = cli(t, []string{"rerun", "--", "echo", "hello"}, inDir(dir), nil)
+	if out.code != ExitUsage || !strings.Contains(out.stderr, `models has baseline and candidates, not "base"`) {
+		t.Errorf("a mistyped key: %d %s", out.code, out.stderr)
+	}
+	// The replaying commands take the candidates: their baseline is the
+	// model in the trace file.
+	dir = t.TempDir()
+	writeConfig(t, dir, "models:\n  baseline: openai/gpt-4.1-mini\n  candidates: [google/gemini-2.5-flash-lite]\n")
+	out = cli(t, args("estimate", traces, "--map"), inDir(dir), nil)
+	if out.code != ExitOK || !strings.Contains(out.stdout, "1 treatment") {
+		t.Errorf("estimate with a baseline and candidates: %d\n%s\n%s", out.code, out.stdout, out.stderr)
+	}
+}
+
+func TestSameModelAllowsAMissingCreator(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"anthropic/claude-x", "anthropic/claude-x", true},
+		{"claude-x", "anthropic/claude-x", true},
+		{"Anthropic/Claude-X", "anthropic/claude-x", true},
+		{"openai/claude-x", "anthropic/claude-x", false},
+		{"anthropic/claude-x", "anthropic/claude-y", false},
+	} {
+		if got := sameModel(c.a, c.b); got != c.want {
+			t.Errorf("sameModel(%q, %q) = %v", c.a, c.b, got)
+		}
+	}
+}
