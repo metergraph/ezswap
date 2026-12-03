@@ -5,6 +5,12 @@ All notable changes to this project are recorded here. The format follows
 uses [semantic versioning](https://semver.org/). Until 1.0, a minor release
 may change the command line or the `run.json` format.
 
+## Unreleased
+
+- In the rerun's terminal view, `o` opens the page even when no
+  `rerun.html` sits beside the result: it writes one into a new private
+  folder, as the map explorer does. Before, the key was not offered there.
+
 ## 0.3.0 (2026-12-02)
 
 Agents. Before this release `map` left out every call that offered tools.

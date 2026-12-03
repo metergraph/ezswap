@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/metergraph/ezswap/internal/adapters"
+	"github.com/metergraph/ezswap/internal/mapview"
 	"github.com/metergraph/ezswap/internal/pricing"
 	"github.com/metergraph/ezswap/internal/record"
 	"github.com/metergraph/ezswap/internal/report"
@@ -386,10 +387,28 @@ func (s *session) exploreRerun(t *report.Trajectories, htmlPath string) (int, er
 			return "Read " + shown + ": " + set + ". Other settings apply next rerun."
 		}
 	}
-	_, err := rerunview.Run(context.Background(), data, rerunview.RunOptions{
+	options := rerunview.RunOptions{
 		Input: s.io.Stdin, Output: s.io.Stdout, Env: s.environ(), Profile: d.profile,
 		Columns: columns, Rows: rows, Signals: true,
-	})
+	}
+	if htmlPath == "" {
+		// No page was written beside the result: o writes a fresh one into
+		// a new private folder, as the map explorer does, never into the
+		// result's folder.
+		data.HTMLPath = "rerun.html" // shown only
+		options.Open = func(string) error {
+			text, err := page.RerunPage(t)
+			if err != nil {
+				return err
+			}
+			fresh, err := privateFile("rerun.html", text)
+			if err != nil {
+				return err
+			}
+			return mapview.OpenInBrowser(fresh)
+		}
+	}
+	_, err := rerunview.Run(context.Background(), data, options)
 	return ExitOK, err
 }
 
