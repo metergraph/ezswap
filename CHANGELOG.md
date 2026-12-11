@@ -7,6 +7,12 @@ may change the command line or the `run.json` format.
 
 ## Unreleased
 
+- `models` in `ezswap.yaml` can name the baseline and the candidates
+  apart (`baseline:` and `candidates:`), and `rerun --baseline-model` does
+  the same from the command line. A rerun sends the baseline's passes to
+  that model whatever model the agent asks for, and when the recording was
+  made on another model it records the baseline first and says so. Before,
+  the baseline was whatever model the agent's command ran on.
 - In the rerun's terminal view, `o` opens the page even when no
   `rerun.html` sits beside the result: it writes one into a new private
   folder, as the map explorer does. Before, the key was not offered there.
