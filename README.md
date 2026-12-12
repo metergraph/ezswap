@@ -9,7 +9,8 @@ they do when you run your current model twice.
 **[See how Metergraph tests cost savings on production traces →](https://www.metergraph.dev/reduce-costs/?utm_source=github&utm_medium=referral&utm_campaign=ezswap&utm_content=intro)** · [Install ezswap](#install)
 
 ```sh
-brew install metergraph/tap/ezswap
+brew install \
+  metergraph/tap/ezswap
 ezswap demo --map
 ```
 
@@ -47,6 +48,7 @@ request even when the wording changes.
 | Use it for | A local investigation | Tracking opportunities as traffic changes |
 
 **[Explore Metergraph with sample data →](https://app.metergraph.dev/v1/guest/try?entry=ezswap&utm_source=github&utm_medium=referral&utm_campaign=ezswap&utm_content=results)**
+
 Open **Experiments** in the read-only sample to compare models on cost,
 latency and quality. The sample uses synthetic website audits. Your local
 ezswap results stay on your machine.
