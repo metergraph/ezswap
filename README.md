@@ -1,70 +1,96 @@
-# ezswap
+[![ezswap by Metergraph](docs/images/ezswap-banner.svg)](https://www.metergraph.dev/reduce-costs/?utm_source=github&utm_medium=referral&utm_campaign=ezswap&utm_content=banner)
 
-[![CI](https://github.com/metergraph/ezswap/actions/workflows/ci.yml/badge.svg)](https://github.com/metergraph/ezswap/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/metergraph/ezswap?sort=semver)](https://github.com/metergraph/ezswap/releases)
-[![Go](https://img.shields.io/github/go-mod/go-version/metergraph/ezswap)](https://github.com/metergraph/ezswap/blob/main/go.mod)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/metergraph/ezswap/blob/main/LICENSE)
+# Which parts of your agent can run on a cheaper model?
 
-**Find out whether your app or agent can move to a cheaper model, from its
-own traffic.**
+ezswap is an open-source CLI from [Metergraph](https://www.metergraph.dev/reduce-costs/?utm_source=github&utm_medium=referral&utm_campaign=ezswap&utm_content=byline).
+Replay your traces on a cheaper model. See which steps change more than
+they do when you run your current model twice.
+
+**[See how Metergraph tests cost savings on production traces →](https://www.metergraph.dev/reduce-costs/?utm_source=github&utm_medium=referral&utm_campaign=ezswap&utm_content=intro)** · [Install ezswap](#install)
 
 ```sh
 brew install metergraph/tap/ezswap
-ezswap demo --map    # a bundled example: no keys, no network
+ezswap demo --map
 ```
 
-No Homebrew? There are [other ways to install](#install).
+The bundled demo runs offline without API keys. [Other ways to install](#install)
 
-ezswap works in two steps, and you can stop after the first.
+## Same model swap, different results
 
-1. **Replay your calls.** Start from a trace file. If you already export
-   traces from Langfuse, OpenTelemetry, Helicone or LiteLLM, use that file
-   as it is. If you don't, point your app at `ezswap record`, use the app,
-   and quit. ezswap replays each call on the models you are considering and
-   shows, for every call site and every step of an agent, how often the
-   answer or the decision changes.
-2. **Rerun your agent.** Give ezswap the command that runs your agent and it
-   runs it again on each model. Each model now takes its own path, so you
-   see whether a task ended in the same state, and the turns, tokens, cost
-   and time it took.
+In the synthetic support desk demo, a customer ordered **5 units**.
+The cheaper model extracted **6**. Here's how often the output changed
+across 20 examples for each step.
 
-Both are read against your current model run a second time. A difference
-counts only when it is more than that model differs from itself. Each ends
-in a sentence per model, which says it behaves like the model you use, it
-does on some parts, or it is not a like-for-like swap. The sentences
-describe. Whether to switch is your call.
+| Step | Cost per call | Cheaper model | Current model rerun |
+| --- | ---: | ---: | ---: |
+| Extract order | 35% lower | 9/20 | 1/20 |
+| Classify ticket | 36% lower | 2/20 | 3/20 |
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/metergraph/ezswap/main/docs/images/rerun-dark.png">
-  <img alt="A rerun of a support agent recorded on Claude Sonnet 5.5. Each of 48 tasks is a line that leaves the recorded path at the turn a model called other tools. Sonnet run again ends 46 tasks in the same state, Claude Haiku 5.5 ends 36, GPT-5.4 nano 22 and GPT-5.4 mini 27. On nano, 6 tasks stay on the path, 16 leave it and end the same, and 26 end differently. Below, a chart of tasks that ended the same against cost saved: only Haiku reaches the target box." src="https://raw.githubusercontent.com/metergraph/ezswap/main/docs/images/rerun-light.png">
-</picture>
+Order extraction changed more than the baseline. Ticket classification
+stayed within normal variation. A difference alone can't tell you which
+answer was better.
 
-<sub>A synthetic support agent with six tools, recorded on Claude Sonnet 5.5
-and run again on three cheaper models. Each line is a task. On GPT-5.4 nano
-most tasks leave the recorded path at the first turn; 16 of them still end
-in the same state and 26 do not, where Sonnet run a second time ends 46 of
-48 the same. The chart below puts each model at the tasks that ended the
-same against the cost it saves: all three save over 85%, and only Haiku
-reaches the box for "at least half the cost saved and three quarters of
-tasks the same". The rest of the page shows what a task takes, how the
-runs end, and each task turn by turn.</sub>
+![Excerpts from ezswap demo --map showing the two steps and the quantity changing from 5 to 6 on call-0003.](docs/images/demo-map.gif)
 
-The same recording, replayed call by call without running the app, gives
-the map of each call site:
+[Read the full demo output and how to interpret it](#reading-the-map)
+
+## Take it further with Metergraph
+
+**Would a change break a rule your product depends on?** For order
+extraction, you might require that the quantity match the customer's
+request even when the wording changes.
+
+| | ezswap | Metergraph |
+| --- | --- | --- |
+| Start with | A trace file or a recorded agent run | Production traces |
+| Compare | Outputs, tool calls, cost and latency | Candidate changes against your workflow's goals |
+| Use it for | A local investigation | Tracking opportunities as traffic changes |
+
+**[Explore Metergraph with sample data →](https://app.metergraph.dev/v1/guest/try?entry=ezswap&utm_source=github&utm_medium=referral&utm_campaign=ezswap&utm_content=results)**
+Open **Experiments** in the read-only sample to compare models on cost,
+latency and quality. The sample uses synthetic website audits. Your local
+ezswap results stay on your machine.
+
+[![Metergraph Experiments showing three candidate models for a synthetic website audit, with estimated savings and quality comparisons.](docs/images/metergraph-experiments.png)](https://app.metergraph.dev/v1/guest/try?entry=ezswap&utm_source=github&utm_medium=referral&utm_campaign=ezswap&utm_content=screenshot)
+
+## Compare several models on the same calls
+
+The [support desk example](https://github.com/metergraph/ezswap/tree/main/examples/support-desk)
+uses a separate recording with four steps and three cheaper models.
+Replay the recorded calls with `ezswap map` to compare each step without
+running the app again.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/metergraph/ezswap/main/docs/images/map-dark.png">
   <img alt="The sensitivity map of a support desk recorded on Claude Sonnet 5.5: Claude Haiku 5.5 stays within noise on all four parts for 93% less per call, while GPT-5.4 nano changes 15 of 20 ticket classifications." src="https://raw.githubusercontent.com/metergraph/ezswap/main/docs/images/map-light.png">
 </picture>
 
-<sub>A support desk recorded on Claude Sonnet 5.5, mapped against three
-cheaper models with the
-[example app](https://github.com/metergraph/ezswap/tree/main/examples/support-desk).
-Haiku 5.5 stays within noise everywhere for 93% less per call. GPT-5.4 nano
-changes 15 of 20 ticket classifications, against none when Sonnet runs
-again.</sub>
+Here, Haiku 5.5 stays within normal variation on all four steps for 93%
+less per call. GPT-5.4 nano changes 15 of 20 ticket classifications.
+Sonnet changes none when run again.
+
+## What happens when the agent takes a different path?
+
+Give `ezswap rerun` the command that runs your agent. Each model can
+choose its own tools. Compare the final state of each task along with
+turns, tokens, cost and time.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/metergraph/ezswap/main/docs/images/rerun-dark.png">
+  <img alt="A rerun of a support agent recorded on Claude Sonnet 5.5. Each of 48 tasks is a line that leaves the recorded path at the turn a model called other tools. Sonnet run again ends 46 tasks in the same state, Claude Haiku 5.5 ends 36, GPT-5.4 nano 22 and GPT-5.4 mini 27. On nano, 6 tasks stay on the path, 16 leave it and end the same, and 26 end differently. Below, a chart of tasks that ended the same against cost saved: only Haiku reaches the target box." src="https://raw.githubusercontent.com/metergraph/ezswap/main/docs/images/rerun-light.png">
+</picture>
+
+Each line is one of 48 synthetic tasks. On GPT-5.4 nano, 16 tasks leave
+the recorded path but reach the same final state. Another 26 end
+differently. The original model, Claude Sonnet 5.5, ends 46 of 48 tasks
+in the same state when run again.
 
 ## Features
+
+[![CI](https://github.com/metergraph/ezswap/actions/workflows/ci.yml/badge.svg)](https://github.com/metergraph/ezswap/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/metergraph/ezswap?sort=semver)](https://github.com/metergraph/ezswap/releases)
+[![Go](https://img.shields.io/github/go-mod/go-version/metergraph/ezswap)](https://github.com/metergraph/ezswap/blob/main/go.mod)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/metergraph/ezswap/blob/main/LICENSE)
 
 - **Agents, task by task.** `rerun` runs your agent on each model and
   compares every task: whether it ended in the same state, and the turns,
@@ -383,8 +409,6 @@ describe each.
 Statistics are presentation, never a verdict. Nothing in the report or the
 map says a model is good enough to switch to.
 
-Metergraph runs this comparison continuously on live traffic: https://www.metergraph.dev
-
 ## Privacy and network
 
 ezswap runs on your machine, with no account and your own keys. Its
@@ -423,6 +447,10 @@ lists every boundary ezswap keeps.
 - [Agent skill](https://github.com/metergraph/ezswap/blob/main/skills/ezswap/SKILL.md): instructions for a coding agent. Copy `skills/ezswap` into your agent's skills folder (for Claude Code, `.claude/skills/` in a project or `~/.claude/skills/`) and ask it how to use ezswap, or to run it for you.
 - [Trace formats](https://github.com/metergraph/ezswap/blob/main/docs/trace-format.md): what each input format must carry, and how parts are named.
 - [The noise floor](https://github.com/metergraph/ezswap/blob/main/docs/noise-floor.md): what it measures in the whole-file report and how to read it.
+
+## Compare models on production traffic
+
+[Try Metergraph on your own traces →](https://app.metergraph.dev/v1/auth/signup?utm_source=github&utm_medium=referral&utm_campaign=ezswap&utm_content=footer)
 
 ## Contributing
 
