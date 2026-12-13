@@ -589,12 +589,15 @@ func mapTreatment(
 		if len(paths) == 0 {
 			continue
 		}
-		reply := read(t.Output)
+		reply := readReplay(kase, controls[i], t, counted[i])
 		changed, rerun, itself := false, false, false
 		firstPath := ""
-		var first reading
+		var first, second reading
 		if ok(a1) {
-			first = read(a1.Output)
+			first = readReplay(kase, controls[i], a1, counted[i])
+			if ok(a2) {
+				second = readReplay(kase, first, a2, counted[i])
+			}
 		}
 		for _, path := range counted[i] {
 			here := differs(controls[i], reply, path)
@@ -616,7 +619,7 @@ func mapTreatment(
 			case there && !here:
 				pathOnlyR[path]++
 			}
-			if ok(a1) && ok(a2) && differs(first, read(a2.Output), path) {
+			if ok(a1) && ok(a2) && differs(first, second, path) {
 				itself = true
 			}
 		}

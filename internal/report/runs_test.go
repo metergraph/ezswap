@@ -171,3 +171,32 @@ func TestStepKindSurvivesRunFile(t *testing.T) {
 		t.Fatal(turn)
 	}
 }
+
+func TestRepeatedCallsMatchOnComparedArguments(t *testing.T) {
+	trace := "trace"
+	before := `{"tool":"lookup + lookup","arguments":{"lookup":{"description":"z text","id":"A"},"lookup#2":{"description":"a text","id":"B"}}}`
+	after := `{"tool":"lookup + lookup","arguments":{"lookup":{"description":"a text","id":"B"},"lookup#2":{"description":"0 text","id":"A"}}}`
+	n := 10
+	r := &types.RunFile{Settings: types.RunSettings{PerPart: &n, NoiseFloor: true}, Treatments: []types.Treatment{{ID: "t"}},
+		Cases:   []types.Case{{ID: "c", TraceID: &trace, PartKey: "step:x", PartName: "lookup", Step: &types.AgentStep{Turn: 1, Of: 1, Action: "lookup"}, Production: types.CaseOutput{Output: &before}}},
+		Replays: []types.Replay{{CaseID: "c", Arm: "t", Status: "ok", Output: &after}, {CaseID: "c", Arm: types.ArmFloorA1, Status: "ok", Output: &after}, {CaseID: "c", Arm: types.ArmFloorA2, Status: "ok", Output: &before}}}
+	check := func(want int) {
+		t.Helper()
+		m, err := BuildMap(r, MapOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		part := m.Parts[0]
+		grid := part.Treatments[0]
+		reply := BuildMapRuns(r, m).Runs[0].Turns[0].Arms["t"]
+		if grid.Changed != want || grid.Rerun != want || grid.Itself != want || (reply.Kind == RunSame) != (want == 0) {
+			t.Fatalf("paths %v, changed %d rerun %d itself %d, reply %+v", part.Paths, grid.Changed, grid.Rerun, grid.Itself, reply)
+		}
+	}
+	check(0)
+	r.Settings.TrackedFields = []string{"$.arguments.lookup.description"}
+	check(1)
+	r.Settings.TrackedFields = nil
+	after = `{"tool":"lookup + lookup","arguments":{"lookup":{"description":"a text","id":"B"},"lookup#2":{"description":"0 text","id":"B"}}}`
+	check(1)
+}

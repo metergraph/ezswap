@@ -109,7 +109,7 @@ func proseArguments(outputs []*string, tracked []string) []string {
 				if !ok {
 					continue
 				}
-				path := "$.arguments." + tool + "." + key
+				path := core.KeyPath(core.KeyPath("$.arguments", tool), key)
 				s := counts[path]
 				if s == nil {
 					s = &seen{}

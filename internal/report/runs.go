@@ -374,7 +374,8 @@ func BuildMapRuns(run *types.RunFile, m *Map) *AgentRuns {
 			// Compare tool arguments on exactly the paths the filtered grid
 			// counted, including its per-part prose, track and ignore rules.
 			if visible && len(recorded.Calls) > 0 && act != nil && len(act.Calls) > 0 && kind != RunAction {
-				before, after := read(kase.Production.Output), read(replays[kase.ID][arm.ID].Output)
+				before := read(kase.Production.Output)
+				after := readReplay(kase, before, replays[kase.ID][arm.ID], fields)
 				var changed []string
 				for _, path := range fields {
 					if before.answers(path) && differs(before, after, path) {
