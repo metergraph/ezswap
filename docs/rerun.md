@@ -196,11 +196,14 @@ unchanged is its second run.
 
 With a baseline named, ezswap sends the baseline's passes to that model
 whatever model your agent asks for, as it does for the candidates. So the
-command no longer decides the baseline. If the recording in `<out>` was
-made on another model, it is not the baseline's: ezswap says so, records a
-pass on the baseline first and reads the others against that. A recording
-named with `--baseline` that is on another model is an error. The baseline
-may not also be a candidate, since it is run a second time already.
+command no longer decides the baseline. Every recorded call must match
+the named model. If any call uses a different model or lacks a model name,
+ezswap explains why and records a fresh baseline for an automatic recording
+in `<out>`. It rejects a mismatched file supplied with `--baseline`.
+
+With a matching recording and `--no-noise-floor`, only candidate calls go
+to the upstream, so it need not serve the baseline model. The baseline
+cannot also be a candidate.
 
 The commands that replay a recording (`map`, `run`, `estimate`) take the
 candidates and ignore the baseline: their baseline is the model in the

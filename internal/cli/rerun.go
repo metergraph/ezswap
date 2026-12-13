@@ -70,21 +70,6 @@ func sameModel(a, b string) bool {
 	return a == b || (bare(a) == bare(b) && (!strings.Contains(a, "/") || !strings.Contains(b, "/")))
 }
 
-// commonModel is the model most of a recording's calls ran on, or "".
-func commonModel(calls []types.CapturedCall) string {
-	count, best := map[string]int{}, ""
-	for _, call := range calls {
-		if call.Model == nil || *call.Model == "" {
-			continue
-		}
-		count[*call.Model]++
-		if count[*call.Model] > count[best] {
-			best = *call.Model
-		}
-	}
-	return best
-}
-
 // shellCommand is one line of command as the platform's shell runs it.
 func shellCommand(line string) []string {
 	if runtime.GOOS == "windows" {
@@ -207,20 +192,31 @@ func (s *session) rerun(command []string) (outcome, error) {
 	baselineModel, _ := s.v.str("baseline-model")
 	baselineModel = strings.TrimSpace(baselineModel)
 	sentBaseline, otherRecording := "", ""
+	repeatBaseline := !s.v.bool("no-noise-floor")
 	if baselineModel != "" {
-		if sentBaseline, err = upstreamModel(upstream, baselineModel); err != nil {
-			return outcome{}, err
-		}
 		for _, model := range models {
 			if sameModel(model, baselineModel) {
 				return outcome{}, usagef(model + " is the baseline. Take it out of the candidates: the baseline is run a second time already.")
 			}
 		}
-		if on := commonModel(recorded); haveBaseline && on != "" && !sameModel(on, baselineModel) {
+		for _, call := range recorded {
+			on := "an unknown model"
+			if call.Model != nil && strings.TrimSpace(*call.Model) != "" {
+				if sameModel(*call.Model, baselineModel) {
+					continue
+				}
+				on = term.CleanLine(*call.Model)
+			}
 			if named {
 				return outcome{}, usagef(s.shownPath(baseline) + " was recorded on " + on + ", not on the baseline " + baselineModel + ".")
 			}
 			haveBaseline, recorded, otherRecording = false, nil, on
+			break
+		}
+		if !haveBaseline || repeatBaseline {
+			if sentBaseline, err = upstreamModel(upstream, baselineModel); err != nil {
+				return outcome{}, err
+			}
 		}
 	}
 	baselineArm := func(id string) rerunPass {
@@ -239,7 +235,7 @@ func (s *session) rerun(command []string) (outcome, error) {
 		// Nothing recorded on the baseline yet: the first pass is the recording.
 		passes = append(passes, baselineArm("recorded"))
 	}
-	if !s.v.bool("no-noise-floor") {
+	if repeatBaseline {
 		passes = append(passes, baselineArm("again"))
 	}
 	for i, model := range models {
@@ -282,7 +278,7 @@ func (s *session) rerun(command []string) (outcome, error) {
 	}
 	tell(fmt.Sprintf("Run the agent %s, through the recorder:", plural(len(passes), "more time")))
 	if otherRecording != "" {
-		tell("The recording here is on " + term.CleanLine(otherRecording) + ", not the baseline, so the baseline is recorded first.")
+		tell("The recording here is on " + otherRecording + ", not the baseline, so the baseline is recorded first.")
 	}
 	for _, p := range passes {
 		name := term.CleanLine(p.shown)

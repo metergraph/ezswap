@@ -335,3 +335,45 @@ func TestSameModelAllowsAMissingCreator(t *testing.T) {
 		}
 	}
 }
+
+func TestRerunNamedBaselineRecording(t *testing.T) {
+	path := writePartTraces(t, partSpec{name: "classify", count: 3})
+	dir := filepath.Dir(path)
+	plan := func(flags ...string) (int, string, string) {
+		t.Helper()
+		args := []string{"rerun", "--out", dir, "--baseline-model", "openai/gpt-4.1-mini", "--models", "anthropic/small"}
+		args = append(args, flags...)
+		out := cli(t, append(args, "--", "echo", "hello"), inDir(dir), nil)
+		return out.code, out.stdout, out.stderr
+	}
+	const direct = "https://api.anthropic.com"
+	// Only the candidate goes upstream when a matching recording is reused.
+	code, stdout, stderr := plan("--upstream", direct, "--no-noise-floor")
+	if code != ExitRefused || !strings.Contains(stdout, "Run the agent 1 more time") {
+		t.Errorf("candidate only: %d %s %s", code, stdout, stderr)
+	}
+	if code, _, stderr := plan("--upstream", direct); code != ExitUsage || !strings.Contains(stderr, "does not serve openai/gpt-4.1-mini") {
+		t.Errorf("repeat baseline: %d %s", code, stderr)
+	}
+
+	// Two matching calls cannot make the other call part of this baseline.
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mixed := strings.Replace(string(data), "gpt-4.1-mini", "other-model", 1)
+	if err := os.WriteFile(path, []byte(mixed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const gateway = "https://gateway.example.com"
+	code, stdout, stderr = plan("--upstream", gateway)
+	if code != ExitRefused || !strings.Contains(stdout, "Run the agent 3 more times") || !strings.Contains(stdout, "other-model") {
+		t.Errorf("replace mixed recording: %d %s %s", code, stdout, stderr)
+	}
+	if code, _, stderr := plan("--upstream", gateway, "--baseline", path); code != ExitUsage || !strings.Contains(stderr, "other-model") {
+		t.Errorf("explicit mixed recording: %d %s", code, stderr)
+	}
+	if code, _, stderr := plan("--upstream", direct, "--no-noise-floor"); code != ExitUsage || !strings.Contains(stderr, "does not serve openai/gpt-4.1-mini") {
+		t.Errorf("fresh baseline: %d %s", code, stderr)
+	}
+}
