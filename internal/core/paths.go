@@ -237,7 +237,8 @@ func pageToken(text string) (PageToken, int, bool) {
 	return PageToken{}, 0, false
 }
 
-func step(prefix, key string) string {
+// KeyPath appends an object key using the same quoting as suggested fields.
+func KeyPath(prefix, key string) string {
 	if isIdentifier(key) {
 		return prefix + "." + key
 	}
@@ -251,7 +252,7 @@ func JSONPaths(value any, prefix string) []string {
 		var out []string
 		for _, key := range keysOf(value) {
 			v, _ := get(value, key)
-			out = append(out, JSONPaths(v, step(prefix, key))...)
+			out = append(out, JSONPaths(v, KeyPath(prefix, key))...)
 		}
 		return out
 	}
@@ -285,7 +286,7 @@ func JSONPaths(value any, prefix string) []string {
 						break
 					}
 				}
-				out = append(out, JSONPaths(held, step(prefix+"[]", key))...)
+				out = append(out, JSONPaths(held, KeyPath(prefix+"[]", key))...)
 			}
 			return out
 		}

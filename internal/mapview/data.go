@@ -63,7 +63,7 @@ type Options struct {
 // NewData is the explorer's data for a map run.
 func NewData(run *types.RunFile, m *report.Map, o Options) *Data {
 	d := &Data{Map: m, Parts: report.SummaryParts(m), Cases: map[string][]*Case{}, HTMLPath: o.HTMLPath, Name: o.Name, ASCII: o.ASCII, Step: o.Step}
-	if runs := report.BuildRuns(run); runs != nil && len(runs.Runs) > 0 {
+	if runs := report.BuildMapRuns(run, m); runs != nil && len(runs.Runs) > 0 {
 		if models, _ := report.SummarizeRuns(runs, false); len(models) > 0 {
 			d.Runs = runs
 		}

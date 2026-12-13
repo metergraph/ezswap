@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/metergraph/ezswap/internal/parts"
 	"github.com/metergraph/ezswap/internal/types"
 )
 
@@ -97,6 +98,14 @@ func shortModel(model string) string {
 		return model[i+1:]
 	}
 	return model
+}
+
+// Old maps did not save the response kind. Only those need JSON inference.
+func stepAct(output *string, fromTool *bool) *RunAct {
+	if output != nil && fromTool != nil && !*fromTool {
+		return &RunAct{Calls: []RunCall{}, Text: *output}
+	}
+	return runAct(output)
 }
 
 // runAct reads a step's output: the compared form of a tool call, or text.
@@ -264,6 +273,20 @@ func compactStrings(sorted []string) []string {
 // BuildRuns is the runs of the agents in a map run, or nil when it holds
 // no agent step with a turn number.
 func BuildRuns(run *types.RunFile) *AgentRuns {
+	m, _ := BuildMap(run, MapOptions{})
+	return BuildMapRuns(run, m)
+}
+
+// BuildMapRuns reuses the grid's selected parts and comparison paths.
+func BuildMapRuns(run *types.RunFile, m *Map) *AgentRuns {
+	paths := map[string][]string{}
+	if m != nil {
+		for _, part := range m.Parts {
+			for _, key := range part.Keys {
+				paths[key] = part.Paths
+			}
+		}
+	}
 	replays := map[string]map[string]*types.Replay{}
 	for i := range run.Replays {
 		r := &run.Replays[i]
@@ -286,12 +309,20 @@ func BuildRuns(run *types.RunFile) *AgentRuns {
 	}
 	out := &AgentRuns{}
 	for _, t := range run.Treatments {
-		out.Arms = append(out.Arms, RunArm{ID: t.ID, Label: shortModel(t.Model), Model: t.Model})
+		label := t.Label
+		if label == "" {
+			label = shortModel(t.Model)
+		}
+		out.Arms = append(out.Arms, RunArm{ID: t.ID, Label: label, Model: t.Model})
 	}
 	byRun := map[string]*AgentRun{}
 	var order []string
 	for _, kase := range run.Cases {
 		if kase.Step == nil || kase.Step.Turn == 0 || kase.NotReplayable != nil || kase.TraceID == nil {
+			continue
+		}
+		fields, visible := paths[kase.PartKey]
+		if m != nil && !visible {
 			continue
 		}
 		if out.Production == "" && kase.Model != nil {
@@ -301,15 +332,12 @@ func BuildRuns(run *types.RunFile) *AgentRuns {
 		if kase.Part != nil {
 			name = *kase.Part
 		}
-		if len(order) == 0 && byRun[*kase.TraceID+"\x00"+name] == nil {
+		if len(order) == 0 {
 			out.Agent = name
 		} else if out.Agent != name {
 			out.Agent = ""
 		}
-		key := *kase.TraceID
-		if kase.Part != nil {
-			key += "\x00" + *kase.Part
-		}
+		key := *kase.TraceID + "\x00" + parts.AgentKey(kase)
 		current := byRun[key]
 		if current == nil {
 			current = &AgentRun{ID: *kase.TraceID, Of: kase.Step.Of}
@@ -322,7 +350,7 @@ func BuildRuns(run *types.RunFile) *AgentRuns {
 			byRun[key] = current
 			order = append(order, key)
 		}
-		recorded := runAct(kase.Production.Output)
+		recorded := stepAct(kase.Production.Output, kase.Step.FromToolCall)
 		if recorded == nil {
 			continue
 		}
@@ -335,7 +363,7 @@ func BuildRuns(run *types.RunFile) *AgentRuns {
 			var act *RunAct
 			var cost *float64
 			if r := replays[kase.ID][arm.ID]; r != nil && r.Status == "ok" {
-				act = runAct(r.Output)
+				act = stepAct(r.Output, r.FromToolCall)
 				cost = r.CostUSD
 			}
 			var verdict *float64
@@ -343,6 +371,22 @@ func BuildRuns(run *types.RunFile) *AgentRuns {
 				verdict = &p
 			}
 			kind, note := compareRun(*recorded, act, verdict)
+			// Compare tool arguments on exactly the paths the filtered grid
+			// counted, including its per-part prose, track and ignore rules.
+			if visible && len(recorded.Calls) > 0 && act != nil && len(act.Calls) > 0 && kind != RunAction {
+				before := read(kase.Production.Output)
+				after := readReplay(kase, before, replays[kase.ID][arm.ID], fields)
+				var changed []string
+				for _, path := range fields {
+					if before.answers(path) && differs(before, after, path) {
+						changed = append(changed, path)
+					}
+				}
+				kind, note = RunSame, "same"
+				if len(changed) > 0 {
+					kind, note = RunArguments, "different "+strings.Join(changed, ", ")
+				}
+			}
 			turn.Arms[arm.ID] = RunReply{Act: act, Kind: kind, Note: note, CostUSD: cost}
 		}
 		current.Turns = append(current.Turns, turn)

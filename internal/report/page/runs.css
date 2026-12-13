@@ -23,7 +23,7 @@
 .rv-models { display: grid; grid-template-columns: max-content max-content minmax(0, 1fr) max-content; column-gap: 26px; align-items: center; }
 .rv-model { display: contents; cursor: pointer; }
 .rv-model > * { padding: 13px 0; border-top: 1px solid var(--line); display: flex; align-items: center; min-height: 54px; }
-.rv-model .rv-name { font-weight: 600; padding-left: 12px; border-left: 3px solid transparent; }
+.rv-model .rv-name { overflow-wrap: anywhere; font-weight: 600; padding-left: 12px; border-left: 3px solid transparent; }
 .rv-model[aria-pressed="true"] .rv-name { border-left-color: var(--text); }
 .rv-model:not(.rv-again):hover .rv-name { text-decoration: underline; text-underline-offset: 3px; }
 .rv-model .rv-cost { font-variant-numeric: tabular-nums; flex-direction: column; align-items: flex-end; justify-content: center; line-height: 1.25; }

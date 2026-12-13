@@ -67,8 +67,20 @@ func TestAnAgentStepsReplyIsItsNextAction(t *testing.T) {
 		"It shipped on Monday.",
 		`{"tool":"refund","arguments":{"refund":{"z":1,"a":2}}}`,
 	} {
-		if got := strOrNil(complete(h, stepCall()).Output); got != want {
+		result := complete(h, stepCall())
+		if result.FromToolCall == nil || *result.FromToolCall != (i != 2) {
+			t.Errorf("response kind for step %d", i)
+		}
+		if got := strOrNil(result.Output); got != want {
 			t.Errorf("%d: output %s, want %s", i, got, want)
 		}
+	}
+}
+
+func TestParallelStepRestrictionSent(t *testing.T) {
+	call := stepCall()
+	call.Step.DisableParallel = true
+	if BuildPayload(call, PayloadOptions{})["parallel_tool_calls"] != false {
+		t.Fatal("step allowed parallel calls")
 	}
 }

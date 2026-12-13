@@ -119,3 +119,21 @@ func TestStepActionNamesTheFirstToolAndKeysArgumentsByTool(t *testing.T) {
 	equal(t, action, types.AnswerAction)
 	equal(t, str(text), "Done.")
 }
+
+func TestParallelStepRestrictions(t *testing.T) {
+	for _, rule := range []string{`"parallel_tool_calls":false`, `"tool_choice":{"type":"auto","disable_parallel_tool_use":true}`, `"params":{"parallel_tool_calls":false}`} {
+		k := prepareStepCase(t, `{"messages":[{"role":"user","content":"Hi"}],`+offeredTools+","+rule+"}")
+		if k.Step == nil || !k.Step.DisableParallel || k.Step.FromToolCall == nil || *k.Step.FromToolCall {
+			t.Fatalf("%s: %+v", rule, k.Step)
+		}
+	}
+}
+
+func TestParallelRepeatedCallsAreOrderIndependent(t *testing.T) {
+	a, b := `{"name":"lookup","input":{"id":"A"}}`, `{"name":"lookup","input":{"id":"B"}}`
+	first, _ := StepAction(j(t, "["+a+","+b+","+a+"]"), nil)
+	second, _ := StepAction(j(t, "["+b+","+a+","+a+"]"), nil)
+	if first == nil || *first != *second || !strings.Contains(*first, "lookup#3") {
+		t.Fatalf("%v %v", first, second)
+	}
+}

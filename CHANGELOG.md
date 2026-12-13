@@ -7,6 +7,11 @@ may change the command line or the `run.json` format.
 
 ## Unreleased
 
+- Agent maps now separate incomplete runs and unnamed agents, preserve
+  treatment labels, and follow the grid's part and field filters.
+- Step replay respects disabled parallel calls, compares repeated calls
+  independently of their order and distinguishes JSON answers from tools.
+
 - `models` in `ezswap.yaml` can name the baseline and the candidates
   apart (`baseline:` and `candidates:`), and `rerun --baseline-model` does
   the same from the command line. A rerun sends the baseline's passes to

@@ -63,6 +63,10 @@ func modelParameters(value any) *jsval.Object {
 			if n := Num(raw); n != nil {
 				out.Set(key, *n)
 			}
+		case key == "parallel_tool_calls" || key == "disable_parallel_tool_use":
+			if flag, ok := ParseJSON(raw).(bool); ok {
+				out.Set(key, flag)
+			}
 		case key == "response_format" || key == "tool_choice" || key == "stop" || key == "tools":
 			out.Set(key, ParseJSON(raw))
 		case key == "reasoning_effort":

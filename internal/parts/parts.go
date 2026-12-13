@@ -85,6 +85,15 @@ func Fingerprint(kase types.Case) string {
 	return hex.EncodeToString(sum[:])[:12]
 }
 
+// AgentKey names the agent a step belongs to: the part name the developer
+// gave, else the fingerprint of its prompt and tools.
+func AgentKey(kase types.Case) string {
+	if kase.Part != nil && *kase.Part != "" {
+		return "name:" + *kase.Part
+	}
+	return "fp:" + Fingerprint(kase)
+}
+
 // KeyOf is the part key of a replayable case: its explicit name, else its
 // fingerprint.
 //

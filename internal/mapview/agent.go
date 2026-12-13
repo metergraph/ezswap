@@ -163,13 +163,32 @@ func agentLines(s State, c ctx) []string {
 		nameW = max(nameW, term.Width(term.CleanLine(m.Arm.Label)))
 	}
 	nameW = min(nameW, 30)
-	barW := max(10, min(40, c.w-nameW-34))
+	reserve := 0
+	for _, m := range models {
+		if m.Incomplete > 0 {
+			reserve = 18
+			break
+		}
+	}
+	if rerun != nil && rerun.Incomplete > 0 {
+		reserve = 18
+	}
+	barW := max(5, min(40, c.w-nameW-34-reserve))
 	lines = append(lines, " "+c.p.Muted("   "+term.PadEnd("", nameW)+"  "+term.PadStart("COST", 5)+"   RUNS DONE THE SAME WAY AS "+strings.ToUpper(production)))
 	row := func(mark, label, cost string, m report.RunSummary, quiet bool) string {
-		return " " + mark + label + "  " + term.PadStart(cost, 5) + "   " + sameBar(c, m.On(), total, barW, quiet) + " " + count(c, m.On(), total)
+		suffix := ""
+		if m.Incomplete > 0 {
+			suffix = fmt.Sprintf(" (%d incomplete)", m.Incomplete)
+		}
+		return " " + mark + label + "  " + term.PadStart(cost, 5) + "   " + sameBar(c, m.On(), total, barW, quiet) + " " + count(c, m.On(), total) + suffix
 	}
 	for i, m := range models {
-		mark, label := "   ", term.PadEnd(c.cut(m.Arm.Label, nameW), nameW)
+		name := m.Arm.Label
+		// Long labels can differ only at the end. Keep a stable arm ID in view.
+		if term.Width(term.CleanLine(name)) > nameW {
+			name = m.Arm.ID + " " + name
+		}
+		mark, label := "   ", term.PadEnd(c.cut(name, nameW), nameW)
 		if i == s.Model {
 			mark, label = c.p.Bold(c.g(" › ", " > ")), c.p.Bold(label)
 		}
@@ -184,7 +203,7 @@ func agentLines(s State, c ctx) []string {
 	label := term.CleanLine(chosen.Arm.Label)
 	// The chosen model in a sentence.
 	for _, v := range report.Verdicts(s.Data.Map) {
-		if v.Model != chosen.Arm.Model {
+		if v.Model != chosen.Arm.Label {
 			continue
 		}
 		lines = append(lines, "")

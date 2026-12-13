@@ -106,6 +106,9 @@ func BuildPayload(call types.ReplayCall, options PayloadOptions) map[string]any 
 	}
 	if call.Step != nil {
 		body["tools"] = cloneJSON(call.Step.Tools)
+		if call.Step.DisableParallel {
+			body["parallel_tool_calls"] = false
+		}
 		if HasJSON(call.Step.ToolChoice) {
 			body["tool_choice"] = cloneJSON(call.Step.ToolChoice)
 		}

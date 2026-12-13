@@ -491,18 +491,9 @@ func PlanRun(options PlanOptions) (*RunPlan, error) {
 	}, nil
 }
 
-// agentKey names the agent a step belongs to: the part name the developer
-// gave, else the fingerprint of its prompt and tools.
-func agentKey(kase types.Case) string {
-	if kase.Part != nil && *kase.Part != "" {
-		return "name:" + *kase.Part
-	}
-	return "fp:" + parts.Fingerprint(kase)
-}
-
 // numberTurns writes each agent step's place in its run: Turn, counting
 // from 1 in the file's order, and Of, the run's length. A run is the calls
-// of one trace id that share a part name. A call that cannot be replayed
+// of one trace id that share an agent identity. A call that cannot be replayed
 // still takes a turn, so the numbers match what was recorded.
 func numberTurns(all []types.Case) {
 	type run struct{ indexes, turns []int }
@@ -516,11 +507,7 @@ func numberTurns(all []types.Case) {
 			}
 			continue
 		}
-		part := ""
-		if kase.Part != nil {
-			part = *kase.Part
-		}
-		key := *kase.TraceID + "\x00" + part
+		key := *kase.TraceID + "\x00" + parts.AgentKey(*kase)
 		count[key]++
 		if kase.Step == nil {
 			continue
@@ -545,7 +532,8 @@ func sampledRuns(eligible []types.Case, perPart int) map[string]map[string]bool 
 	byAgent := map[string][]types.Case{}
 	for _, kase := range eligible {
 		if kase.Step != nil && kase.TraceID != nil && *kase.TraceID != "" {
-			byAgent[agentKey(kase)] = append(byAgent[agentKey(kase)], kase)
+			key := parts.AgentKey(kase)
+			byAgent[key] = append(byAgent[key], kase)
 		}
 	}
 	out := map[string]map[string]bool{}
@@ -566,7 +554,7 @@ func stepsOfSampledRuns(members []types.Case, runs map[string]map[string]bool) (
 		if kase.Step == nil || kase.TraceID == nil || *kase.TraceID == "" {
 			return nil, false
 		}
-		if runs[agentKey(kase)][*kase.TraceID] {
+		if runs[parts.AgentKey(kase)][*kase.TraceID] {
 			out = append(out, kase)
 		}
 	}
