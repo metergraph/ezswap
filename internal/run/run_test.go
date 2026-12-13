@@ -564,6 +564,10 @@ func TestAnInterruptLetsCallsInFlightFinishAndRecordsWhatExists(t *testing.T) {
 	provider.respond = func(_ types.ReplayCall, index int) types.ReplyOutcome {
 		if index == 0 {
 			stop()
+		} else {
+			// The fake yields after assigning indexes. A later call must not
+			// complete and free another slot before the first sends the stop.
+			<-ctx.Done()
 		}
 		return okOutcome(outcomeOverrides{})
 	}
@@ -841,4 +845,15 @@ func plainJSON(t *testing.T, b []byte) any {
 		t.Fatal(err)
 	}
 	return v
+}
+
+func TestUnnamedAgentTurnNumbersUseFingerprint(t *testing.T) {
+	trace, a, b := "trace", "Support", "Billing"
+	calls := []types.Case{{TraceID: &trace, System: &a, Step: &types.AgentStep{}}, {TraceID: &trace, System: &b, Step: &types.AgentStep{}}, {TraceID: &trace, System: &a, Step: &types.AgentStep{}}}
+	numberTurns(calls)
+	for i, want := range [][2]int{{1, 2}, {1, 1}, {2, 2}} {
+		if got := calls[i].Step; got.Turn != want[0] || got.Of != want[1] {
+			t.Errorf("step %d: %+v", i, got)
+		}
+	}
 }

@@ -120,6 +120,31 @@ func StepAction(toolCalls any, text *string) (*string, string) {
 	if len(calls) == 0 {
 		return text, types.AnswerAction
 	}
+	// Sort each repeated tool by canonical argument JSON before assigning
+	// occurrence keys. Keep other tools in their original positions.
+	positions := make(map[string][]int)
+	for i, call := range calls {
+		positions[call.Name] = append(positions[call.Name], i)
+	}
+	for _, indexes := range positions {
+		if len(indexes) < 2 {
+			continue
+		}
+		type keyedCall struct {
+			call toolCall
+			key  string
+		}
+		group := make([]keyedCall, len(indexes))
+		for i, index := range indexes {
+			call := calls[index]
+			key, _ := json.Marshal(jsval.Plain(call.Arguments))
+			group[i] = keyedCall{call, string(key)}
+		}
+		slices.SortStableFunc(group, func(a, b keyedCall) int { return strings.Compare(b.key, a.key) })
+		for i, index := range indexes {
+			calls[index] = group[i].call
+		}
+	}
 	names := make([]string, len(calls))
 	arguments := jsval.NewObject()
 	seen := map[string]int{}
@@ -593,7 +618,14 @@ func prepareStep(kase *types.Case, payload any, call types.CapturedCall) types.N
 	kase.InputPreview = InputPreview(kase.Messages)
 	kase.ResponseFormat = ResponseFormat(payload)
 	kase.Production.Output = output
+	fromTool := HasToolCalls(toolCalls)
 	kase.Step = &types.AgentStep{
+		FromToolCall: &fromTool,
+		DisableParallel: jsval.Get(payload, "parallel_tool_calls") == false ||
+			jsval.Get(jsval.Get(payload, "params"), "parallel_tool_calls") == false ||
+			jsval.Get(jsval.Get(payload, "tool_choice"), "disable_parallel_tool_use") == true ||
+			jsval.Get(payload, "disable_parallel_tool_use") == true ||
+			jsval.Get(jsval.Get(payload, "params"), "disable_parallel_tool_use") == true,
 		Messages:   json.RawMessage(messages),
 		Tools:      json.RawMessage(toolsJSON),
 		ToolChoice: json.RawMessage(jsval.Stringify(choice)),

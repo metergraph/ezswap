@@ -59,7 +59,8 @@ type ActionCount struct {
 type RunSummary struct {
 	Arm RunArm
 	// Runs by where they end: on the path, 1 turn different, 2, 3 or more.
-	Spread [4]int
+	Spread     [4]int
+	Incomplete int
 	// The mean cost of a run, over runs whose every turn has a cost.
 	CostUSD *float64
 	// CostUSD against the rerun's, as a fraction: -0.95 is 95% less.
@@ -87,9 +88,13 @@ func summarizeArm(r *AgentRuns, arm RunArm, countText bool) RunSummary {
 	for _, run := range r.Runs {
 		levels := RunLevels(run, arm.ID, countText)
 		last := 0
+		incomplete := len(run.Turns) == 0
 		cost, priced := 0.0, len(run.Turns) > 0
 		for i, turn := range run.Turns {
 			last = levels[i].Level
+			if reply, ok := turn.Arms[arm.ID]; !ok || reply.Kind == RunNone {
+				incomplete = true
+			}
 			if reply := turn.Arms[arm.ID]; reply.CostUSD != nil {
 				cost += *reply.CostUSD
 			} else {
@@ -107,6 +112,10 @@ func summarizeArm(r *AgentRuns, arm RunArm, countText bool) RunSummary {
 			if *levels[i].Off {
 				actions[name].Off++
 			}
+		}
+		if incomplete {
+			out.Incomplete++
+			continue
 		}
 		out.Spread[min(last, 3)]++
 		if priced {
@@ -150,7 +159,12 @@ func SummarizeRuns(r *AgentRuns, countText bool) ([]RunSummary, *RunSummary) {
 			}
 		}
 	}
-	sort.SliceStable(models, func(a, b int) bool { return models[a].On() > models[b].On() })
+	sort.SliceStable(models, func(a, b int) bool {
+		if models[a].On() == models[b].On() {
+			return models[a].Incomplete < models[b].Incomplete
+		}
+		return models[a].On() > models[b].On()
+	})
 	return models, rerun
 }
 

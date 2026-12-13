@@ -158,6 +158,9 @@ type Case struct {
 // is run again. What is compared is the next action: the tool the model
 // calls and its arguments, or the text it answers with.
 type AgentStep struct {
+	DisableParallel bool `json:"disableParallel,omitempty"`
+	// Nil on legacy runs. False distinguishes JSON answers from tool calls.
+	FromToolCall *bool `json:"fromToolCall,omitempty"`
 	// The conversation after the system prompt, as OpenAI chat messages:
 	// user and assistant turns, assistant tool calls and tool results, in
 	// the recorded order.
@@ -227,7 +230,9 @@ type ReplayError struct {
 }
 
 type ReplyOutcome struct {
-	Status string `json:"status"` // "ok" | "failed"
+	// Nil on legacy runs. False distinguishes JSON answers from tool calls.
+	FromToolCall *bool  `json:"fromToolCall,omitempty"`
+	Status       string `json:"status"` // "ok" | "failed"
 	// Text, or the first tool call's arguments when the text is empty.
 	Output       *string `json:"output"`
 	FinishReason *string `json:"finishReason"`
@@ -301,6 +306,8 @@ const (
 )
 
 type Replay struct {
+	// Nil on legacy runs. False distinguishes JSON answers from tool calls.
+	FromToolCall *bool    `json:"fromToolCall,omitempty"`
 	CaseID       string   `json:"caseId"`
 	Arm          string   `json:"arm"`
 	Status       string   `json:"status"` // "ok" | "failed" | "skipped"

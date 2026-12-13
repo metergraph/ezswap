@@ -110,7 +110,7 @@ func MapPage(run *types.RunFile, m *report.Map) ([]byte, error) {
 		Catalog: run.Catalog.Version, Created: run.CreatedAt,
 		Rule: report.MapRule, Footer: report.MapFooter, Parts: withNotes(m.Parts),
 		Judge: m.JudgeModel, JudgedNote: report.JudgedNote(m),
-		Runs: report.BuildRuns(run), Verdicts: report.Verdicts(m),
+		Runs: report.BuildMapRuns(run, m), Verdicts: report.Verdicts(m),
 	}
 	verdicts := map[string]map[string]judged{}
 	if run.Judge != nil {

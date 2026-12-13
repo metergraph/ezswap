@@ -449,14 +449,17 @@ func (p *OpenAICompatibleProvider) complete(ctx context.Context, call types.Repl
 		// Some gateways answer 200 with an error object and no choice.
 		return failure(callFailed(CodeProviderError, "the endpoint returned an error instead of a reply", true, 0), flags)
 	}
+	var fromTool *bool
 	reply := parseReply(body, result.Raw)
 	if call.Step != nil {
 		reply = stepReply(reply, body, result.Raw)
+		fromTool = &reply.FromToolCall
 	}
 	latency := result.LatencyMs
 	return types.ReplyOutcome{
 		Status:          "ok",
 		Output:          reply.Output,
+		FromToolCall:    fromTool,
 		FinishReason:    reply.FinishReason,
 		Refusal:         reply.Refusal,
 		Usage:           reply.Usage,

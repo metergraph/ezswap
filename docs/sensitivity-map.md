@@ -404,7 +404,9 @@ the recording did.
 
 - **Which model?** One row per model, the best first: the cost of a run
   against production's, and the runs it did the same way, `29 of 48`. A run
-  counts when every turn in it matched. The last row is production's own
+  counts when every compared turn matched and every selected step returned
+  a reply. Failed or skipped steps make the run incomplete. The ranking
+  breaks ties in favor of fewer incomplete runs. The last row is production's own
   model run again, which is what no change scores.
 - **Where?** For the chosen model, the turns it did the same at, by what
   the recording did there: `page_security 1 of 13` beside `11 of 13` for
@@ -439,7 +441,12 @@ A step that called tools is compared as this JSON:
   turn run side by side, so their order is not a decision. A model that
   calls a different tool, or fewer at once, has changed it.
 - `arguments` holds each call's arguments under its tool's name. A second
-  call to one tool is `name#2`.
+  call to one tool is `name#2`. Repeated calls are ordered by their
+  arguments before numbering. The agent view uses the same selected parts
+  and tracked or ignored argument paths as the grid.
+- Replay preserves a request to disable parallel tool calls. New run files
+  distinguish tool calls from answers even when the text looks like a tool
+  call. Older files without this information still use the JSON shape.
 - The compared fields are chosen from these as for any JSON output, so
   `$.tool` and arguments such as `$.arguments.page_security.rule` are
   counted, each against the rerun.

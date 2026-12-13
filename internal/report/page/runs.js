@@ -27,16 +27,21 @@ function ezswapRuns(app, R) {
     if (a.kind === "text") return !countText;
     return a.kind === "same";
   }
+  function incomplete(run, arm) {
+    return !run.turns.length || run.turns.some(function (t) { return !t.arms[arm] || t.arms[arm].kind === "none"; });
+  }
+  function missing(arm) { return R.runs.filter(function (r) { return incomplete(r, arm); }).length; }
+  function modelName(label, n) { return n ? label + " (" + n + " incomplete)" : label; }
   // Runs where every compared turn was the same.
   function runsSame(arm) {
-    return R.runs.filter(function (run) { return run.turns.every(function (t) { return same(t, arm) !== false; }); }).length;
+    return R.runs.filter(function (run) { return !incomplete(run, arm) && run.turns.every(function (t) { return same(t, arm) !== false; }); }).length;
   }
   function differs(run, arm) { return run.turns.some(function (t) { return same(t, arm) === false; }); }
   // The mean cost of a run on this arm, over runs where every turn has one.
   function runCost(arm) {
     var sum = 0, n = 0;
     R.runs.forEach(function (run) {
-      var c = 0, ok = run.turns.length > 0;
+      var c = 0, ok = !incomplete(run, arm);
       run.turns.forEach(function (t) { var a = t.arms[arm]; if (a && a.costUsd != null) c += a.costUsd; else ok = false; });
       if (ok) { sum += c; n++; }
     });
@@ -66,8 +71,8 @@ function ezswapRuns(app, R) {
   function ranked() {
     return models.map(function (m) {
       var cost = runCost(m.id);
-      return { arm: m, on: runsSame(m.id), cost: cost, change: baseCost && cost != null ? cost / baseCost - 1 : null };
-    }).sort(function (a, b) { return b.on - a.on; });
+      return { arm: m, on: runsSame(m.id), missing: missing(m.id), cost: cost, change: baseCost && cost != null ? cost / baseCost - 1 : null };
+    }).sort(function (a, b) { return b.on - a.on || a.missing - b.missing; });
   }
   var chosen = ranked()[0].arm;
 
@@ -91,7 +96,7 @@ function ezswapRuns(app, R) {
     ranked().forEach(function (s) {
       var row = el("div", "rv-model"); row.setAttribute("role", "button"); row.tabIndex = 0;
       row.setAttribute("aria-pressed", String(s.arm.id === chosen.id));
-      row.appendChild(el("div", "rv-name", s.arm.label));
+      row.appendChild(el("div", "rv-name", modelName(s.arm.label, s.missing)));
       var cost = el("div", "rv-cost");
       cost.appendChild(el("b", "", s.change == null ? "" : (s.change <= 0 ? "−" : "+") + Math.round(Math.abs(s.change) * 100) + "%"));
       cost.appendChild(el("small", "", s.cost == null ? "" : usd(s.cost)));
@@ -106,7 +111,7 @@ function ezswapRuns(app, R) {
     if (rerun) {
       // The same model run a second time: what "no change" scores.
       var row = el("div", "rv-model rv-again");
-      row.appendChild(el("div", "rv-name", R.production + " again"));
+      row.appendChild(el("div", "rv-name", modelName(R.production + " again", missing(rerun.id))));
       var cost = el("div", "rv-cost"); cost.appendChild(el("small", "", usd(baseCost))); row.appendChild(cost);
       var cell = el("div", "rv-barcell"); cell.appendChild(bar(runsSame(rerun.id), total, true)); row.appendChild(cell);
       row.appendChild(count(runsSame(rerun.id), total));
@@ -151,6 +156,7 @@ function ezswapRuns(app, R) {
       arms.forEach(function (arm) {
         var a = turn.arms[arm.id], c = el("div", "rv-cell"), s = same(turn, arm.id);
         if (!a || !a.act) c.appendChild(card(null, "rv-none", "no reply"));
+        else if (a.kind === "unjudged") c.appendChild(card(a.act, "rv-none", a.note));
         else if (s === false) c.appendChild(card(a.act, "rv-off", a.note));
         else if (a.kind === "text") c.appendChild(card(null, "rv-same", "= answered, in other words"));
         else c.appendChild(card(null, "rv-same", "= the same"));
@@ -171,7 +177,7 @@ function ezswapRuns(app, R) {
   }
   function drawAll() {
     drawModels();
-    var v = (R.verdicts || []).filter(function (x) { return x.model === chosen.model; })[0];
+    var v = (R.verdicts || []).filter(function (x) { return x.model === chosen.label; })[0];
     verdict.textContent = v ? chosen.label + ": " + v.line : "";
     q2.textContent = chosen.label + ", by what " + R.production + " did";
     drawActions();

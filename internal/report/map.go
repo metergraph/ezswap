@@ -699,18 +699,12 @@ func mapTreatment(
 
 // stepCalls is how many tools an agent step's output calls: 0 for a text
 // answer, -1 when there is no output.
-func stepCalls(output *string) int {
-	if output == nil {
+func stepCalls(output *string, fromTool *bool) int {
+	act := stepAct(output, fromTool)
+	if act == nil {
 		return -1
 	}
-	var action struct {
-		Tool      *string                    `json:"tool"`
-		Arguments map[string]json.RawMessage `json:"arguments"`
-	}
-	if json.Unmarshal([]byte(*output), &action) != nil || action.Tool == nil || action.Arguments == nil {
-		return 0
-	}
-	return len(action.Arguments)
+	return len(act.Calls)
 }
 
 // stepNotes say how a treatment would change the length of an agent's run,
@@ -731,7 +725,7 @@ func stepNotes(run *types.RunFile, group mapGroup, treatment types.Treatment, re
 		if !ok(t) || (run.Settings.NoiseFloor && !ok(a1)) {
 			continue
 		}
-		recorded := stepCalls(kase.Production.Output)
+		recorded := stepCalls(kase.Production.Output, kase.Step.FromToolCall)
 		if recorded < 0 {
 			continue
 		}
@@ -740,7 +734,7 @@ func stepNotes(run *types.RunFile, group mapGroup, treatment types.Treatment, re
 			if replay == nil || !ok(replay) {
 				return
 			}
-			calls := stepCalls(replay.Output)
+			calls := stepCalls(replay.Output, replay.FromToolCall)
 			switch {
 			case calls < 0:
 			case recorded > 0 && calls == 0:

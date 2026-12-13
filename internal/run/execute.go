@@ -485,6 +485,7 @@ func ExecuteRun(ctx context.Context, plan *RunPlan, options ExecuteOptions) (*ty
 			Arm:          entry.arm,
 			Status:       outcome.Status,
 			Output:       outcome.Output,
+			FromToolCall: outcome.FromToolCall,
 			FinishReason: outcome.FinishReason,
 			Refusal:      outcome.Refusal,
 			Usage:        outcome.Usage,

@@ -99,3 +99,75 @@ func TestBuildRunsLaysEachRunOutByTurn(t *testing.T) {
 		t.Error("a run with no agent step has no runs")
 	}
 }
+
+func TestIncompleteRunsCannotWin(t *testing.T) {
+	r := &AgentRuns{Arms: []RunArm{{ID: "missing"}, {ID: "changed"}, {ID: "match"}}, Runs: []AgentRun{
+		{Turns: []RunTurn{{Arms: map[string]RunReply{"missing": {Kind: RunNone}, "changed": {Kind: RunAction}, "match": {Kind: RunSame}}}}},
+		{Turns: []RunTurn{{Arms: map[string]RunReply{"changed": {Kind: RunAction}, "match": {Kind: RunSame}}}}},
+	}}
+	m, _ := SummarizeRuns(r, false)
+	if m[0].On() != 2 || m[1].Arm.ID != "changed" || m[2].On() != 0 || m[2].Incomplete != 2 {
+		t.Fatalf("%+v", m)
+	}
+}
+
+func TestAgentMapPathsFilterAndLabels(t *testing.T) {
+	n := 10
+	trace := "trace"
+	a, b := "Support", "Billing"
+	before := `{"tool":"lookup","arguments":{"lookup":{"id":"A","note":"old message"}}}`
+	after := `{"tool":"lookup","arguments":{"lookup":{"id":"B","note":"new message"}}}`
+	st := &types.AgentStep{Turn: 1, Of: 1, Action: "lookup"}
+	r := &types.RunFile{
+		Settings:   types.RunSettings{PerPart: &n, IgnoredFields: []string{"$.arguments.lookup.id"}},
+		Treatments: []types.Treatment{{ID: "t1", Model: "x", Label: "x fast"}, {ID: "t2", Model: "x", Label: "x slow"}},
+		Cases: []types.Case{
+			{ID: "c1", TraceID: &trace, System: &a, Step: st, PartKey: "step:a", PartName: "support", Production: types.CaseOutput{Output: &before}},
+			{ID: "c2", TraceID: &trace, System: &b, Step: st, PartKey: "step:b", PartName: "billing", Production: types.CaseOutput{Output: &before}},
+		},
+		Replays: []types.Replay{{CaseID: "c1", Arm: "t1", Status: "ok", Output: &after}},
+	}
+	all := BuildRuns(r)
+	if len(all.Runs) != 2 || all.Arms[0].Label != "x fast" || all.Arms[1].Label != "x slow" {
+		t.Fatalf("%+v", all)
+	}
+	for _, track := range []bool{false, true} {
+		want := RunSame
+		if track {
+			r.Settings.TrackedFields = []string{"$.arguments.lookup.note"}
+			want = RunArguments
+		}
+		m, err := BuildMap(r, MapOptions{Only: []string{"support"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		filtered := BuildMapRuns(r, m)
+		if len(filtered.Runs) != 1 || filtered.Runs[0].Turns[0].CaseID != "c1" {
+			t.Fatal(filtered)
+		}
+		if got := filtered.Runs[0].Turns[0].Arms["t1"]; got.Kind != want {
+			t.Errorf("track %v, paths %v: %+v", track, m.Parts[0].Paths, got)
+		}
+	}
+}
+
+func TestStepKindSurvivesRunFile(t *testing.T) {
+	output := `{"tool":"lookup","arguments":{"lookup":{"id":"A"}}}`
+	trace := "run"
+	text, tool := false, true
+	r := types.RunFile{Treatments: []types.Treatment{{ID: "t1"}, {ID: "t2"}},
+		Cases:   []types.Case{{ID: "c", TraceID: &trace, Step: &types.AgentStep{FromToolCall: &text, Turn: 1}, Production: types.CaseOutput{Output: &output}}},
+		Replays: []types.Replay{{CaseID: "c", Arm: "t1", Status: "ok", FromToolCall: &text, Output: &output}, {CaseID: "c", Arm: "t2", Status: "ok", FromToolCall: &tool, Output: &output}}}
+	data, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved types.RunFile
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatal(err)
+	}
+	turn := BuildRuns(&saved).Runs[0].Turns[0]
+	if turn.Recorded.Text != output || turn.Arms["t1"].Act.Text != output || turn.Arms["t2"].Kind != RunAction {
+		t.Fatal(turn)
+	}
+}

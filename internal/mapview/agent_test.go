@@ -135,3 +135,12 @@ func TestAPlainMapStillOpensOnTheGrid(t *testing.T) {
 		t.Error("escape on a plain map's grid does not quit")
 	}
 }
+
+func TestExplorerShowsIncompleteRuns(t *testing.T) {
+	d := agentData(t)
+	d.Runs.Runs[0].Turns[0].Arms["t2"] = report.RunReply{Kind: report.RunNone, Note: "no reply"}
+	text := frame(NewState(d, 120, 34))
+	if !strings.Contains(text, "11 of 12") || !strings.Contains(text, "1 incomplete") {
+		t.Error(text)
+	}
+}
