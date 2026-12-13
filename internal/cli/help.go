@@ -80,6 +80,11 @@ The map (map, estimate --map)
                            same actions, decisions and findings, whatever
                            is offered next (the default for rerun). Or a
                            sentence of your own. Changing it judges again.
+  --baseline-model MODEL   rerun: the model the others are read against. Its
+                           passes are sent to it whatever model your agent
+                           asks for, and a recording made on another model
+                           is recorded again on it first. In ezswap.yaml,
+                           models may hold it: baseline and candidates.
   --close-percent N        rerun, report: a model that ends more tasks
                            differently than a second run of the recorded
                            model is still called close when that is at most

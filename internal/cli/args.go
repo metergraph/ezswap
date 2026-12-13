@@ -39,6 +39,7 @@ var options = map[string]optionKind{
 	"judge":              boolOption,
 	"judge-question":     stringOption,
 	"close-percent":      stringOption,
+	"baseline-model":     stringOption,
 	"min-saving-percent": stringOption,
 	"config":             stringOption,
 	"no-config":          boolOption,

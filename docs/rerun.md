@@ -165,13 +165,17 @@ page.
 
 ## The settings file and the guided workflow
 
-`rerun` reads `ezswap.yaml` for `models`, `effects`, `upstream`, `port`,
-`out`, `baseline`, `no-noise-floor`, `judge`, `judge-question`,
-`close-percent`, `min-saving-percent` and `command`, the line that runs
-your agent:
+`rerun` reads `ezswap.yaml` for `models`, `baseline-model`, `effects`,
+`upstream`, `port`, `out`, `baseline`, `no-noise-floor`, `judge`,
+`judge-question`, `close-percent`, `min-saving-percent` and `command`, the
+line that runs your agent:
 
 ```yaml
-models: [anthropic/claude-haiku-5.5, openai/gpt-5.4-nano]
+models:
+  baseline: anthropic/claude-sonnet-5.5
+  candidates:
+    - anthropic/claude-haiku-5.5
+    - openai/gpt-5.4-nano
 effects: [page_security, issue_refund, escalate]
 upstream: https://api.openai.com
 command: python agent.py
@@ -180,6 +184,30 @@ min-saving-percent: 50
 ```
 
 With that file, `ezswap rerun` needs no arguments.
+
+### The baseline model
+
+`models` is a list of the models to try, or a baseline and its candidates
+as above. `--baseline-model` is the same setting as a flag.
+
+With no baseline named, the baseline is whatever model your agent's command
+runs on: the recording was made on it, and the pass that runs your agent
+unchanged is its second run.
+
+With a baseline named, ezswap sends the baseline's passes to that model
+whatever model your agent asks for, as it does for the candidates. So the
+command no longer decides the baseline. Every recorded call must match
+the named model. If any call uses a different model or lacks a model name,
+ezswap explains why and records a fresh baseline for an automatic recording
+in `<out>`. It rejects a mismatched file supplied with `--baseline`.
+
+With a matching recording and `--no-noise-floor`, only candidate calls go
+to the upstream, so it need not serve the baseline model. The baseline
+cannot also be a candidate.
+
+The commands that replay a recording (`map`, `run`, `estimate`) take the
+candidates and ignore the baseline: their baseline is the model in the
+trace file.
 
 ## The sentence per model
 

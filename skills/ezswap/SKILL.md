@@ -139,7 +139,9 @@ Performance, End state and Task replayer.
 Flags on the command line win.
 
 ```yaml
-models: [anthropic/claude-haiku-5.5, openai/gpt-5-mini]
+models:
+  baseline: openai/gpt-5
+  candidates: [openai/gpt-5-mini, openai/gpt-5-nano]
 upstream: https://api.openai.com
 command: python agent.py
 effects: [issue_refund, escalate]
@@ -148,6 +150,12 @@ judge-question: outcome
 close-percent: 25
 min-saving-percent: 50
 ```
+
+`models` is a plain list of models to try, or a baseline and candidates as
+here. With a baseline named, a rerun sends the baseline's passes to that
+model whatever the agent's command asks for, and records the baseline
+first when the recording was made on another model. `map` and `run` use the
+candidates: their baseline is the model in the trace file.
 
 `judge-question` is `strict`, `outcome`, or a sentence of your own.
 `close-percent` and `min-saving-percent` are read when a result is opened,
